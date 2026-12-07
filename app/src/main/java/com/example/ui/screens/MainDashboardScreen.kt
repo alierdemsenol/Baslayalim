@@ -1,7 +1,26 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,9 +84,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.data.model.AgendaSubjectBullet
+import com.example.data.model.PeriodReportType
+import com.example.data.model.PeriodicReportSummary
 import com.example.ui.viewmodel.DashboardStats
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.StudyPdfReportData
+import com.example.util.StudyPdfReportHelper
 import com.example.util.TranslationHelper
 import com.example.widget.ExamWidgetUpdater
 import java.text.SimpleDateFormat
@@ -109,7 +133,9 @@ fun MainDashboardScreen(
     val msuDays by viewModel.msuDaysRemaining.collectAsState()
     val customTimers by viewModel.customTimers.collectAsState()
     val allNotes by viewModel.allNotes.collectAsState()
+    val allSessions by viewModel.allSessions.collectAsState()
     val weeklyDashboardStats by viewModel.weeklyDashboardStats.collectAsState()
+    val pendingPeriodicReport by viewModel.pendingPeriodicReport.collectAsState()
 
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showCalculatorDialog by remember { mutableStateOf(false) }
@@ -552,6 +578,237 @@ fun MainDashboardScreen(
     if (showCalculatorDialog) {
         CalculatorDialog(lang = lang, onDismiss = { showCalculatorDialog = false })
     }
+
+    pendingPeriodicReport?.let { report ->
+        PeriodicReportDialog(
+            report = report,
+            lang = lang,
+            onSharePdf = {
+                try {
+                    val periodTitle = if (report.periodType == PeriodReportType.MONTHLY) {
+                        TranslationHelper.getTranslation("report_monthly_title", lang)
+                    } else {
+                        TranslationHelper.getTranslation("report_weekly_title", lang)
+                    }
+                    val pdfFile = StudyPdfReportHelper.createTempPdfFile(
+                        context = context,
+                        data = StudyPdfReportData(
+                            userName = userName,
+                            examTarget = examTarget,
+                            userTrack = userTrack,
+                            lang = lang,
+                            stats = report.stats,
+                            sessions = allSessions,
+                            notes = allNotes,
+                            periodTitle = "$periodTitle (${report.startDateStr} - ${report.endDateStr})"
+                        )
+                    )
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        pdfFile
+                    )
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, periodTitle))
+                } catch (_: Exception) {
+                }
+                viewModel.dismissPeriodicReport(report)
+            },
+            onDismiss = { viewModel.dismissPeriodicReport(report) }
+        )
+    }
+}
+
+@Composable
+private fun PeriodicReportDialog(
+    report: PeriodicReportSummary,
+    lang: String,
+    onSharePdf: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val hrS = TranslationHelper.getTranslation("hr_short", lang)
+    val minS = TranslationHelper.getTranslation("min_short", lang)
+    fun fmtMins(mins: Int): String {
+        if (mins <= 0) return "0 $minS"
+        val h = mins / 60
+        val m = mins % 60
+        return if (h > 0) "$h $hrS $m $minS" else "$m $minS"
+    }
+    val title = if (report.periodType == PeriodReportType.MONTHLY) {
+        TranslationHelper.getTranslation("report_monthly_title", lang)
+    } else {
+        TranslationHelper.getTranslation("report_weekly_title", lang)
+    }
+    val topSubject = report.stats.topSubjectByTime ?: report.stats.timeBySubjectAndStage.firstOrNull()
+    val topTestsSubject = report.stats.topSubjectByTests ?: report.stats.practiceBySubjectAndStage.firstOrNull()
+
+    AlertDialog(
+        modifier = Modifier.testTag("periodic_report_dialog"),
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        TranslationHelper.getTranslation("report_period_range_fmt", lang),
+                        report.startDateStr,
+                        report.endDateStr
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatKpiBox(
+                        label = TranslationHelper.getTranslation("stats_total_time", lang),
+                        value = fmtMins(report.stats.totalAllTimeMinutes),
+                        modifier = Modifier.weight(1f),
+                        highlight = true
+                    )
+                    StatKpiBox(
+                        label = TranslationHelper.getTranslation("stats_total_tests", lang),
+                        value = "${report.stats.totalTestsSolved}",
+                        modifier = Modifier.weight(1f),
+                        highlight = false
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatKpiBox(
+                        label = TranslationHelper.getTranslation("stats_total_reviewed", lang),
+                        value = "${report.stats.totalTopicsReviewed}",
+                        modifier = Modifier.weight(1f),
+                        highlight = false
+                    )
+                    StatKpiBox(
+                        label = TranslationHelper.getTranslation("stats_total_denemes", lang),
+                        value = "${report.stats.totalDenemesSolved}",
+                        modifier = Modifier.weight(1f),
+                        highlight = false
+                    )
+                }
+                if (report.stats.bestDayMinutes > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_best_day", lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = report.stats.bestDayDateStr,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = fmtMins(report.stats.bestDayMinutes),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (topSubject != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_longest_subject", lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = TranslationHelper.localizeSubject(topSubject.subject, lang),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = fmtMins((topSubject.totalSeconds / 60L).toInt().coerceAtLeast(1)),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (topTestsSubject != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_most_tests_subject", lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = TranslationHelper.localizeSubject(topTestsSubject.subject, lang),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                TranslationHelper.getTranslation("stats_tests_fmt", lang),
+                                topTestsSubject.totalTests
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("periodic_report_dismiss_btn")
+            ) {
+                Text(TranslationHelper.getTranslation("report_dismiss_btn", lang))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onSharePdf,
+                modifier = Modifier.testTag("periodic_report_pdf_btn")
+            ) {
+                Text(TranslationHelper.getTranslation("stats_export_pdf_btn", lang))
+            }
+        }
+    )
 }
 
 @Composable

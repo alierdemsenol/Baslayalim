@@ -1,9 +1,28 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +30,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,14 +45,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Devices
@@ -40,6 +67,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.Timer
@@ -78,12 +106,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.preferences.UserPreferences
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.LocalSyncHelper
 import com.example.util.TranslationHelper
 import kotlinx.coroutines.launch
 
+private data class GuideSlide(
+    val id: String,
+    val imageRes: Int,
+    val titleKey: String,
+    val descKey: String
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(viewModel: StudyViewModel) {
     val lang by viewModel.userLanguage.collectAsState()
@@ -93,15 +130,20 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     val deviceUniqueCode by viewModel.deviceUniqueCode.collectAsState()
     val discoveredPeers by viewModel.discoveredPeers.collectAsState()
     val lanTransferStatus by viewModel.lanTransferStatus.collectAsState()
-    var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome & Direct Tools, 1 = Quick Setup
+    var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome, 1 = Interactive Visual Guide, 2 = Quick Setup
 
     var nameInput by remember { mutableStateOf("") }
     var selectedTarget by remember { mutableStateOf("YKS") } // "YKS", "LGS", "KPSS"
     var selectedTrack by remember { mutableStateOf("Sayısal") }
     var selectedYdtLang by remember(currentYdtLang) { mutableStateOf(currentYdtLang) }
+    var showRestoreChooserDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showWifiSyncDialog by remember { mutableStateOf(false) }
     var jsonPasteInput by remember { mutableStateOf("") }
+
+    BackHandler(enabled = onboardingStep > 0 && !showWifiSyncDialog && !showRestoreDialog && !showRestoreChooserDialog) {
+        onboardingStep = if (onboardingStep == 2) 1 else 0
+    }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -158,7 +200,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Two concise step dots
+            // Three step dots: Welcome -> Interactive Visual Guide -> Quick Setup
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,7 +208,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(0, 1).forEach { stepIndex ->
+                listOf(0, 1, 2).forEach { stepIndex ->
                     val isActive = onboardingStep == stepIndex
                     Box(
                         modifier = Modifier
@@ -243,25 +285,30 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                             )
                             Spacer(modifier = Modifier.height(18.dp))
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 FeatureBadge(
-                                    icon = Icons.Filled.AvTimer,
-                                    label = TranslationHelper.getTranslation("badge_stopwatch", lang)
+                                    icon = Icons.Filled.Timer,
+                                    label = TranslationHelper.getTranslation("badge_pomodoro", lang)
                                 )
                                 FeatureBadge(
                                     icon = Icons.Filled.HourglassTop,
                                     label = TranslationHelper.getTranslation("badge_timer", lang)
                                 )
                                 FeatureBadge(
-                                    icon = Icons.Filled.Timer,
-                                    label = TranslationHelper.getTranslation("badge_pomodoro", lang)
+                                    icon = Icons.Filled.AvTimer,
+                                    label = TranslationHelper.getTranslation("badge_stopwatch", lang)
                                 )
                                 FeatureBadge(
                                     icon = Icons.Filled.CalendarMonth,
                                     label = TranslationHelper.getTranslation("badge_agenda", lang)
+                                )
+                                FeatureBadge(
+                                    icon = Icons.Filled.BarChart,
+                                    label = TranslationHelper.getTranslation("badge_stats", lang)
                                 )
                             }
                         }
@@ -276,11 +323,11 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
-                            .testTag("onboarding_next_step_1"),
+                            .testTag("onboarding_next_guide_btn"),
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = TranslationHelper.getTranslation("next_button", lang),
+                            text = TranslationHelper.getTranslation("onboarding_explore_btn", lang),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -290,35 +337,214 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedButton(
-                        onClick = { showRestoreDialog = true },
+                        onClick = { onboardingStep = 2 },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("onboarding_restore_btn_step0"),
+                            .testTag("onboarding_next_step_1"),
                         shape = RoundedCornerShape(50)
                     ) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { showRestoreChooserDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("onboarding_restore_entry_btn"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(TranslationHelper.getTranslation("restore_button", lang))
+                        Text(
+                            text = TranslationHelper.getTranslation("onboarding_restore_progress_btn", lang),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else if (onboardingStep == 1) {
+                val slides = remember {
+                    listOf(
+                        GuideSlide("stopwatch", R.drawable.img_guide_stopwatch, "guide_stopwatch_title", "guide_stopwatch_desc"),
+                        GuideSlide("timer", R.drawable.img_guide_timer, "guide_timer_title", "guide_timer_desc"),
+                        GuideSlide("pomodoro", R.drawable.img_guide_pomodoro, "guide_pomodoro_title", "guide_pomodoro_desc"),
+                        GuideSlide("agenda", R.drawable.img_guide_agenda, "guide_agenda_title", "guide_agenda_desc"),
+                        GuideSlide("stats", R.drawable.img_guide_stats, "guide_stats_title", "guide_stats_desc")
+                    )
+                }
+                val pagerState = rememberPagerState(pageCount = { slides.size })
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = String.format(
+                                java.util.Locale.US,
+                                TranslationHelper.getTranslation("guide_step_fmt", lang),
+                                pagerState.currentPage + 1,
+                                slides.size
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_guide_pager")
+                    ) { pageIndex ->
+                        val slide = slides[pageIndex]
+                        val titleText = TranslationHelper.getTranslation(slide.titleKey, lang)
+                        val descText = TranslationHelper.getTranslation(slide.descKey, lang)
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Image(
+                                    painter = painterResource(id = slide.imageRes),
+                                    contentDescription = titleText,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(210.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = titleText,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("guide_slide_title_${slide.id}")
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = descText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        slides.forEachIndexed { idx, _ ->
+                            val isSel = pagerState.currentPage == idx
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isSel) 20.dp else 8.dp, 8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSel) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val isLastSlide = pagerState.currentPage == slides.lastIndex
+                    Button(
+                        onClick = {
+                            if (isLastSlide) {
+                                onboardingStep = 2
+                            } else {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("onboarding_guide_next_btn"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (isLastSlide) {
+                                TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang)
+                            } else {
+                                TranslationHelper.getTranslation("guide_next_btn", lang)
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    OutlinedButton(
-                        onClick = { showWifiSyncDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("onboarding_sync_btn"),
-                        shape = RoundedCornerShape(50)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(TranslationHelper.getTranslation("onboarding_wifi_sync_btn", lang), maxLines = 1)
+                        TextButton(
+                            onClick = {
+                                if (pagerState.currentPage > 0) {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                    }
+                                } else {
+                                    onboardingStep = 0
+                                }
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("onboarding_guide_back_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(TranslationHelper.getTranslation("onboarding_back_btn", lang))
+                        }
+                        TextButton(
+                            onClick = { onboardingStep = 2 },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("onboarding_guide_skip_btn")
+                        ) {
+                            Text(TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang))
+                        }
                     }
                 }
             } else {
-                // STEP 1: QUICK PROFILE SETUP (STUDENT vs PARENT + PROFILE USERNAME)
+                // STEP 2: QUICK PROFILE SETUP (STUDENT vs PARENT + PROFILE USERNAME)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = TranslationHelper.getTranslation("setup_title", lang),
@@ -701,35 +927,76 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedButton(
-                        onClick = { showRestoreDialog = true },
+                        onClick = { onboardingStep = 0 },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("onboarding_restore_btn"),
+                            .testTag("onboarding_back_step_0_btn"),
                         shape = RoundedCornerShape(50)
                     ) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(TranslationHelper.getTranslation("restore_button", lang))
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = { showWifiSyncDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("onboarding_sync_btn_step1"),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(TranslationHelper.getTranslation("onboarding_wifi_sync_btn", lang), maxLines = 1)
+                        Text(
+                            text = TranslationHelper.getTranslation("onboarding_back_btn", lang),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
                     }
                 }
             }
         }
+    }
+
+    if (showRestoreChooserDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreChooserDialog = false },
+            modifier = Modifier.testTag("onboarding_restore_chooser_dialog"),
+            title = { Text(TranslationHelper.getTranslation("onboarding_restore_chooser_title", lang)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = TranslationHelper.getTranslation("onboarding_restore_chooser_desc", lang),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showRestoreChooserDialog = false
+                            showWifiSyncDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("onboarding_sync_btn"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Filled.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(TranslationHelper.getTranslation("onboarding_wifi_sync_btn", lang), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showRestoreChooserDialog = false
+                            showRestoreDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("onboarding_restore_btn_step0"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(TranslationHelper.getTranslation("restore_button", lang), maxLines = 1)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showRestoreChooserDialog = false }) {
+                    Text(TranslationHelper.getTranslation("cancel", lang))
+                }
+            }
+        )
     }
 
     if (showWifiSyncDialog) {

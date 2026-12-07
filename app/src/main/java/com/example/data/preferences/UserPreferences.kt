@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.data.preferences
 
 import android.content.Context
@@ -40,9 +58,13 @@ class UserPreferences(context: Context) {
         private const val KEY_SELECTED_EXAM_TITLE = "key_selected_exam_title"
         private const val KEY_SELECTED_TIMER_HUB_TAB = "key_selected_timer_hub_tab"
         private const val KEY_SELECTED_MAIN_TAB = "key_selected_main_tab"
+        private const val KEY_LAST_REPORTED_WEEK = "key_last_reported_week"
+        private const val KEY_LAST_REPORTED_MONTH = "key_last_reported_month"
+        private const val KEY_CALIBRATED_0930_V7 = "key_calibrated_0930_v7"
 
         const val ROLE_STUDENT = "STUDENT"
         const val ROLE_PARENT = "PARENT"
+        const val UNIFIED_PINK_HEX = "#FF2D75"
 
         fun generate5DigitDeviceCode(): String = (10000..99999).random().toString()
 
@@ -51,17 +73,17 @@ class UserPreferences(context: Context) {
         }
 
         fun defaultTytExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JUNE, 19, 10, 15, 0)
+            set(2027, Calendar.JUNE, 19, 9, 30, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultAytExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JUNE, 20, 10, 15, 0)
+            set(2027, Calendar.JUNE, 20, 9, 30, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultMsuExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.MARCH, 20, 10, 15, 0)
+            set(2027, Calendar.MARCH, 20, 9, 30, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
@@ -74,6 +96,36 @@ class UserPreferences(context: Context) {
             set(2027, Calendar.JULY, 18, 10, 15, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+    }
+
+    init {
+        if (!prefs.getBoolean(KEY_CALIBRATED_0930_V7, false)) {
+            val edit = prefs.edit()
+            val legacyTyt = Calendar.getInstance().apply {
+                set(2027, Calendar.JUNE, 19, 10, 15, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val legacyAyt = Calendar.getInstance().apply {
+                set(2027, Calendar.JUNE, 20, 10, 15, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val legacyMsu = Calendar.getInstance().apply {
+                set(2027, Calendar.MARCH, 20, 10, 15, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            if (!prefs.contains(KEY_TYT_EXAM_DATE) || prefs.getLong(KEY_TYT_EXAM_DATE, 0L) == legacyTyt) {
+                edit.putLong(KEY_TYT_EXAM_DATE, defaultTytExamMillis())
+            }
+            if (!prefs.contains(KEY_AYT_EXAM_DATE) || prefs.getLong(KEY_AYT_EXAM_DATE, 0L) == legacyAyt) {
+                edit.putLong(KEY_AYT_EXAM_DATE, defaultAytExamMillis())
+            }
+            if (!prefs.contains(KEY_MSU_EXAM_DATE) || prefs.getLong(KEY_MSU_EXAM_DATE, 0L) == legacyMsu) {
+                edit.putLong(KEY_MSU_EXAM_DATE, defaultMsuExamMillis())
+            }
+            edit.putString(KEY_ACCENT_COLOR, UNIFIED_PINK_HEX)
+            edit.putBoolean(KEY_CALIBRATED_0930_V7, true)
+            edit.apply()
+        }
     }
 
     // Automatically resolves from device system locale: TR for Turkish devices, EN for all others
@@ -126,9 +178,9 @@ class UserPreferences(context: Context) {
         }
 
     var appAccentColorHex: String
-        get() = prefs.getString(KEY_ACCENT_COLOR, "#FF2D75") ?: "#FF2D75"
-        set(value) {
-            prefs.edit().putString(KEY_ACCENT_COLOR, value).commit()
+        get() = UNIFIED_PINK_HEX
+        set(_) {
+            prefs.edit().putString(KEY_ACCENT_COLOR, UNIFIED_PINK_HEX).commit()
         }
 
     var syncKey: String
@@ -223,6 +275,14 @@ class UserPreferences(context: Context) {
         set(value) {
             prefs.edit().putInt(KEY_SELECTED_MAIN_TAB, value.coerceIn(0, 2)).commit()
         }
+
+    var lastReportedWeekKey: String
+        get() = prefs.getString(KEY_LAST_REPORTED_WEEK, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_REPORTED_WEEK, value).apply()
+
+    var lastReportedMonthKey: String
+        get() = prefs.getString(KEY_LAST_REPORTED_MONTH, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_REPORTED_MONTH, value).apply()
 
     var isAmoledModeEnabled: Boolean
         get() = prefs.getBoolean(KEY_AMOLED_MODE, false)

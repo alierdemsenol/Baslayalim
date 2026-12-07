@@ -1,7 +1,23 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -198,7 +214,7 @@ fun CountdownDashboardScreen(
                     lgsCountdown?.let { countdown ->
                         CountdownCard(
                             countdown = countdown,
-                            gradientColors = listOf(Color(0xFF0D9488), Color(0xFF1E293B)),
+                            gradientColors = listOf(Color(0xFFC81E6A), Color(0xFF240F18)),
                             badgeText = "LGS",
                             onEditDate = { editingExamTarget = "LGS" }
                         )
@@ -210,7 +226,7 @@ fun CountdownDashboardScreen(
                     tytCountdown?.let { countdown ->
                         CountdownCard(
                             countdown = countdown,
-                            gradientColors = listOf(Color(0xFF3730A3), Color(0xFF1E293B)),
+                            gradientColors = listOf(Color(0xFFE11D68), Color(0xFF2B121D)),
                             badgeText = "TYT",
                             onEditDate = { editingExamTarget = "TYT" }
                         )
@@ -222,7 +238,7 @@ fun CountdownDashboardScreen(
                     aytCountdown?.let { countdown ->
                         CountdownCard(
                             countdown = countdown,
-                            gradientColors = listOf(Color(0xFF854D0E), Color(0xFF1E293B)),
+                            gradientColors = listOf(Color(0xFF9D174D), Color(0xFF1B0C13)),
                             badgeText = "AYT",
                             onEditDate = { editingExamTarget = "AYT" }
                         )
@@ -494,7 +510,8 @@ fun CountdownDashboardScreen(
                         val y = yearInput.toIntOrNull() ?: 2027
 
                         val cal = java.util.Calendar.getInstance().apply {
-                            set(y, m, d, 10, 15, 0)
+                            set(y, m, d, 9, 30, 0)
+                            set(java.util.Calendar.MILLISECOND, 0)
                         }
                         viewModel.updateExamDate(target, cal.timeInMillis)
                         editingExamTarget = null

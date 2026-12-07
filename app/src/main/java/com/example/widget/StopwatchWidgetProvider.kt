@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.widget
 
 import android.app.PendingIntent
@@ -98,11 +116,11 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
             val db = AppDatabase.getDatabase(context)
             val prefs = UserPreferences(context)
             val stage = if (prefs.examTarget == "YKS") {
-                val raw = sw.examStage.ifBlank { "TYT" }
-                if (raw.equals("KARISIK", ignoreCase = true)) "TYT" else raw
+                val raw = sw.examStage.ifBlank { "KARISIK" }
+                if (raw.equals("KARISIK", ignoreCase = true)) "KARISIK" else raw
             } else ""
             val session = StudySession(
-                subject = sw.subject,
+                subject = sw.subject.ifBlank { "Karışık" },
                 durationSeconds = durationSec,
                 sessionType = "KRONOMETRE",
                 blocksCompleted = 1,
@@ -135,13 +153,13 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
         val prefs = UserPreferences(context)
 
         val localizedSubject = TranslationHelper.localizeSubject(sw.subject, lang)
-        val subjectBadge = if (prefs.examTarget == "YKS" && sw.examStage.isNotBlank()) {
-            when (sw.examStage) {
-                "KARISIK" -> if (isTr) "Karışık" else "Mixed"
-                else -> "${sw.examStage} • $localizedSubject"
-            }
-        } else {
-            localizedSubject
+        val subjectBadge = when {
+            sw.examStage == "KARISIK" -> if (isTr) "Karışık" else "Mixed"
+            prefs.examTarget == "YKS" && sw.examStage.isNotBlank() && sw.subject.isNotBlank() ->
+                "${sw.examStage} • $localizedSubject"
+            prefs.examTarget == "YKS" && sw.examStage.isNotBlank() -> sw.examStage
+            sw.subject.isNotBlank() -> localizedSubject
+            else -> TranslationHelper.getTranslation("widget_no_subject", lang)
         }
 
         val titleText = if (isTr) "Kronometre" else "Stopwatch"

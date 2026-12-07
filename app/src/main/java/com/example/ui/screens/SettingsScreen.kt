@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import android.content.ClipData
@@ -31,8 +49,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -132,7 +148,6 @@ fun SettingsScreen(
     val currentYdtLang by viewModel.ydtLanguage.collectAsState()
     val currentPitchBlackDark by viewModel.isPitchBlackDarkEnabled.collectAsState()
     val currentThemeMode by viewModel.themeMode.collectAsState()
-    val currentAccentColorHex by viewModel.accentColorHex.collectAsState()
     val currentSyncKey by viewModel.syncKey.collectAsState()
     val customTimers by viewModel.customTimers.collectAsState()
     val userRole by viewModel.userRole.collectAsState()
@@ -768,95 +783,6 @@ fun SettingsScreen(
                                     onCheckedChange = { viewModel.setPitchBlackDarkEnabled(it) },
                                     modifier = Modifier.testTag("settings_pitch_black_switch")
                                 )
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(
-                                text = TranslationHelper.getTranslation("accent_palette", lang),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val isTr = lang == "TR"
-                            val accentColors = remember(isTr) {
-                                if (isTr) {
-                                    listOf(
-                                        "#FF2D75" to "Pembe",
-                                        "#7C3AED" to "Mor",
-                                        "#0088FF" to "Mavi",
-                                        "#00D2D3" to "Turkuaz",
-                                        "#10B981" to "Yeşil",
-                                        "#FF6B00" to "Turuncu",
-                                        "#FF0033" to "Kırmızı"
-                                    )
-                                } else {
-                                    listOf(
-                                        "#FF2D75" to "Pink",
-                                        "#7C3AED" to "Purple",
-                                        "#0088FF" to "Blue",
-                                        "#00D2D3" to "Teal",
-                                        "#10B981" to "Green",
-                                        "#FF6B00" to "Orange",
-                                        "#FF0033" to "Red"
-                                    )
-                                }
-                            }
-
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(accentColors, key = { it.first }) { (hex, name) ->
-                                    val colorVal = remember(hex) {
-                                        try {
-                                            Color(android.graphics.Color.parseColor(hex))
-                                        } catch (_: Exception) {
-                                            Color(0xFFFF2D75)
-                                        }
-                                    }
-                                    val isSelected = currentAccentColorHex.equals(hex, ignoreCase = true)
-
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { viewModel.updateAccentColorHex(hex) }
-                                            .padding(4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(19.dp))
-                                                .background(colorVal)
-                                                .border(
-                                                    width = if (isSelected) 3.dp else 0.dp,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                                    shape = RoundedCornerShape(19.dp)
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = name,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontSize = 11.sp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -1695,7 +1621,7 @@ fun SettingsScreen(
                         val month = (mInput.toIntOrNull() ?: 6) - 1
                         val year = yInput.toIntOrNull() ?: 2027
                         val cal = Calendar.getInstance().apply {
-                            set(year, month, day, 10, 15, 0)
+                            set(year, month, day, 9, 30, 0)
                             set(Calendar.MILLISECOND, 0)
                         }
                         viewModel.updateExamDate(targetExam, cal.timeInMillis)

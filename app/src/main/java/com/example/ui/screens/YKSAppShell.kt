@@ -1,13 +1,43 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -37,6 +67,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +76,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.AvTimer
 import androidx.compose.material.icons.outlined.Home
@@ -54,6 +89,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -70,6 +106,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +121,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -94,14 +133,33 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.data.preferences.UserPreferences
+import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.PomodoroState
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppActionLogger
 import com.example.util.TranslationHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
+
+internal fun computeFocusOverlayBrightness(
+    lux: Float?,
+    hasLightSensor: Boolean,
+    isBatterySaver: Boolean
+): Float {
+    if (isBatterySaver || !hasLightSensor) return 0.02f
+    val value = lux ?: return 0.14f
+    return when {
+        value <= 15f -> 0.03f
+        value <= 100f -> 0.10f
+        value <= 400f -> 0.24f
+        value <= 1500f -> 0.40f
+        else -> 0.55f
+    }
+}
 
 data class AppTabItem(
     val route: String,
@@ -129,6 +187,8 @@ fun YKSAppShell(
     val timerIsPaused by viewModel.timerIsPaused.collectAsState()
     val stopwatchIsRunning by viewModel.stopwatchIsRunning.collectAsState()
     val stopwatchElapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
+    val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
+    val animationsEnabled = LocalAnimationsEnabled.current && !isBatterySaverEnabled
 
     val initialTab = remember { if (initialOpenStopwatch) 2 else savedMainTab.coerceIn(0, 2) }
     var selectedTabItem by remember { mutableIntStateOf(initialTab) }
@@ -242,7 +302,47 @@ fun YKSAppShell(
 
     val shouldKeepScreenOn = (focusLockedTarget != null && isLockActive) || showDarkFocusOverlay
     val activity = context as? Activity
-    DisposableEffect(showDarkFocusOverlay, shouldKeepScreenOn) {
+    var ambientLux by remember { mutableStateOf<Float?>(null) }
+    val sensorManager = remember(context) {
+        context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    }
+    val lightSensor = remember(sensorManager) {
+        sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+    }
+
+    DisposableEffect(showDarkFocusOverlay, isBatterySaverEnabled, sensorManager, lightSensor) {
+        if (showDarkFocusOverlay && !isBatterySaverEnabled && sensorManager != null && lightSensor != null) {
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent?) {
+                    val v = event?.values?.firstOrNull() ?: return
+                    ambientLux = v
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            try {
+                sensorManager.registerListener(listener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
+            } catch (_: Exception) {
+            }
+            onDispose {
+                try {
+                    sensorManager.unregisterListener(listener)
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            ambientLux = null
+            onDispose { }
+        }
+    }
+
+    val focusTargetBrightness = computeFocusOverlayBrightness(
+        lux = ambientLux,
+        hasLightSensor = lightSensor != null,
+        isBatterySaver = isBatterySaverEnabled
+    )
+
+    DisposableEffect(showDarkFocusOverlay, shouldKeepScreenOn, focusTargetBrightness) {
         val window = activity?.window
         if (window != null) {
             if (shouldKeepScreenOn) {
@@ -253,7 +353,7 @@ fun YKSAppShell(
             val lp = window.attributes
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             if (showDarkFocusOverlay) {
-                lp.screenBrightness = 0.02f
+                lp.screenBrightness = focusTargetBrightness
                 window.attributes = lp
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -381,6 +481,13 @@ fun YKSAppShell(
                             HorizontalPager(
                                 state = pagerState,
                                 beyondViewportPageCount = 0,
+                                flingBehavior = PagerDefaults.flingBehavior(
+                                    state = pagerState,
+                                    snapAnimationSpec = tween(
+                                        durationMillis = if (animationsEnabled) 80 else 0,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ),
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .widthIn(max = 720.dp)
@@ -489,6 +596,13 @@ fun YKSAppShell(
                                     HorizontalPager(
                                         state = pagerState,
                                         beyondViewportPageCount = 0,
+                                        flingBehavior = PagerDefaults.flingBehavior(
+                                            state = pagerState,
+                                            snapAnimationSpec = tween(
+                                                durationMillis = if (animationsEnabled) 80 else 0,
+                                                easing = FastOutSlowInEasing
+                                            )
+                                        ),
                                         modifier = Modifier.fillMaxSize()
                                     ) { page ->
                                         when (page) {
@@ -532,6 +646,7 @@ fun YKSAppShell(
             DarkFocusFullscreenOverlay(
                 viewModel = viewModel,
                 target = focusLockedTarget ?: FocusModeTarget.POMODORO,
+                animationsEnabled = animationsEnabled,
                 onDismiss = {
                     showDarkFocusOverlay = false
                     darkFocusResetKey++
@@ -546,12 +661,34 @@ fun YKSAppShell(
 private fun DarkFocusFullscreenOverlay(
     viewModel: StudyViewModel,
     target: FocusModeTarget,
+    animationsEnabled: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val lang by viewModel.userLanguage.collectAsState()
     val interactionSource = remember { MutableInteractionSource() }
     // 0 = pure black with zero buttons; 1 = Lock button revealed on tap; 2 = Slide-to-unlock slider visible
     var unlockUiStage by remember { mutableIntStateOf(0) }
+
+    val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    var isMusicActive by remember { mutableStateOf(audioManager?.isMusicActive == true) }
+    var keepMediaControlsUntilMs by remember { mutableLongStateOf(0L) }
+    val clockFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    var currentClockText by remember { mutableStateOf(clockFmt.format(Date())) }
+
+    LaunchedEffect(audioManager) {
+        while (true) {
+            currentClockText = clockFmt.format(Date())
+            val active = audioManager?.isMusicActive == true
+            isMusicActive = active
+            if (active) {
+                keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+            }
+            delay(1000L)
+        }
+    }
 
     LaunchedEffect(unlockUiStage) {
         if (unlockUiStage > 0) {
@@ -586,6 +723,102 @@ private fun DarkFocusFullscreenOverlay(
                     }
                 )
         )
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val clockCd = TranslationHelper.getTranslation("focus_digital_clock_cd", lang)
+            Text(
+                text = currentClockText,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.sp,
+                    fontSize = 22.sp
+                ),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF140D11))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        RoundedCornerShape(50)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .semantics { contentDescription = "$clockCd $currentClockText" }
+                    .testTag("dark_focus_digital_clock")
+            )
+
+            if (isMusicActive || System.currentTimeMillis() < keepMediaControlsUntilMs) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF1D171B))
+                        .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .testTag("dark_focus_media_controls"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val visibleTint = Color.White.copy(alpha = 0.94f)
+                    IconButton(
+                        onClick = {
+                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("dark_focus_media_prev")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipPrevious,
+                            contentDescription = TranslationHelper.getTranslation("focus_media_prev", lang),
+                            tint = visibleTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                            isMusicActive = !isMusicActive
+                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                            .testTag("dark_focus_media_play_pause")
+                    ) {
+                        Icon(
+                            imageVector = if (isMusicActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = TranslationHelper.getTranslation("focus_media_play_pause", lang),
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_NEXT)
+                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("dark_focus_media_next")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = TranslationHelper.getTranslation("focus_media_next", lang),
+                            tint = visibleTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
         when (target) {
             FocusModeTarget.TIMER -> {
                 val remainingSecs by viewModel.timerRemainingSeconds.collectAsState()
@@ -597,7 +830,6 @@ private fun DarkFocusFullscreenOverlay(
 
                 val progress = if (totalSecs > 0) remainingSecs.toFloat() / totalSecs.toFloat() else 1f
                 val elapsedSecs = (totalSecs - remainingSecs).coerceAtLeast(0)
-                val pctDone = if (totalSecs > 0) ((elapsedSecs.toFloat() / totalSecs.toFloat()) * 100f).toInt() else 0
 
                 val h = remainingSecs / 3600
                 val m = (remainingSecs % 3600) / 60
@@ -654,8 +886,7 @@ private fun DarkFocusFullscreenOverlay(
                     FocusStatPillRow(
                         items = listOf(
                             "${elapsedSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("notif_sw_elapsed", lang),
-                            "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("timer_duration_label", lang),
-                            "%$pctDone" to TranslationHelper.getTranslation("seg_timer_deneme", lang)
+                            "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("timer_duration_label", lang)
                         )
                     )
                 }
@@ -754,7 +985,6 @@ private fun DarkFocusFullscreenOverlay(
 
             FocusModeTarget.STOPWATCH -> {
                 val elapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
-                val isRunning by viewModel.stopwatchIsRunning.collectAsState()
                 val subject by viewModel.stopwatchSubject.collectAsState()
                 val stage by viewModel.stopwatchExamStage.collectAsState()
                 val laps by viewModel.stopwatchLaps.collectAsState()
@@ -781,6 +1011,7 @@ private fun DarkFocusFullscreenOverlay(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Text(
@@ -788,12 +1019,13 @@ private fun DarkFocusFullscreenOverlay(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(24.dp))
                             .background(Color(0xFF0E0E0E))
-                            .padding(horizontal = 32.dp, vertical = 28.dp),
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 36.dp, vertical = 28.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -806,16 +1038,7 @@ private fun DarkFocusFullscreenOverlay(
                             modifier = Modifier.testTag("dark_focus_time_text")
                         )
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = TranslationHelper.getTranslation(
-                            if (isRunning) "notif_sw_running" else "notif_sw_paused",
-                            lang
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.65f)
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
                     FocusStatPillRow(
                         items = listOf(
                             "${laps.size}" to TranslationHelper.getTranslation("stopwatch_laps_title", lang),
@@ -828,8 +1051,8 @@ private fun DarkFocusFullscreenOverlay(
 
         AnimatedVisibility(
             visible = unlockUiStage == 1,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+            exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -862,8 +1085,8 @@ private fun DarkFocusFullscreenOverlay(
 
         AnimatedVisibility(
             visible = unlockUiStage == 2,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+            exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -875,6 +1098,13 @@ private fun DarkFocusFullscreenOverlay(
             )
         }
     }
+}
+
+private fun dispatchFocusMediaKey(audioManager: AudioManager?, keyCode: Int) {
+    audioManager ?: return
+    val eventTime = SystemClock.uptimeMillis()
+    audioManager.dispatchMediaKeyEvent(KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, keyCode, 0))
+    audioManager.dispatchMediaKeyEvent(KeyEvent(eventTime, eventTime, KeyEvent.ACTION_UP, keyCode, 0))
 }
 
 @Composable
@@ -919,12 +1149,7 @@ private fun FocusSlideToUnlockBar(
 
         val dragState = rememberDraggableState { delta ->
             if (!unlockedTriggered) {
-                val next = (dragOffsetPx + delta).coerceIn(0f, maxDragPx)
-                dragOffsetPx = next
-                if (next >= maxDragPx * 0.82f) {
-                    unlockedTriggered = true
-                    onUnlocked()
-                }
+                dragOffsetPx = (dragOffsetPx + delta).coerceIn(0f, maxDragPx)
             }
         }
 
@@ -947,7 +1172,8 @@ private fun FocusSlideToUnlockBar(
                             }
                         }
                     }
-                ),
+                )
+                .testTag("dark_focus_unlock_thumb"),
             contentAlignment = Alignment.Center
         ) {
             Icon(

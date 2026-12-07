@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.data.model
 
 import java.text.SimpleDateFormat
@@ -35,6 +53,10 @@ data class DashboardStats(
     val totalTestsSolved: Int = 0,
     val totalTopicsReviewed: Int = 0,
     val totalDenemesSolved: Int = 0,
+    val bestDayDateStr: String = "",
+    val bestDayMinutes: Int = 0,
+    val topSubjectByTime: SubjectTimeStat? = null,
+    val topSubjectByTests: SubjectPracticeStat? = null,
     val practiceBySubject: List<SubjectPracticeStat> = emptyList(),
     val practiceBySubjectAndStage: List<SubjectPracticeStat> = emptyList(),
     val timeBySubjectAndStage: List<SubjectTimeStat> = emptyList(),
@@ -83,6 +105,22 @@ object StudyStatsCalculator {
         cal.add(Calendar.DAY_OF_YEAR, 6)
         val sundayKey = dateFmt.format(cal.time)
         return mondayKey to sundayKey
+    }
+
+    fun currentMonthDateRangeKeys(nowMillis: Long = System.currentTimeMillis()): Pair<String, String> {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val startCal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endCal = (startCal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }
+        return dateFmt.format(startCal.time) to dateFmt.format(endCal.time)
     }
 
     private fun inclusiveCalendarDaysBetween(startMillis: Long, endMillis: Long): Int {
@@ -148,6 +186,37 @@ object StudyStatsCalculator {
             spanCal.timeInMillis
         }
         return compute(weeklySessions, weeklyNotes, nowMillis, effectiveFirstUsage)
+    }
+
+    fun computeMonthly(
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        nowMillis: Long = System.currentTimeMillis(),
+        firstUsageTimestampMillis: Long? = null
+    ): DashboardStats {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val (monthStart, monthEnd) = currentMonthDateRangeKeys(nowMillis)
+        val monthlySessions = sessions.filter { s ->
+            val key = s.dateFormatted.ifBlank { dateFmt.format(Date(s.timestamp)) }
+            key >= monthStart && key <= monthEnd
+        }
+        val monthlyNotes = notes.filter { n ->
+            n.dateStr >= monthStart && n.dateStr <= monthEnd
+        }
+        val monthCal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+        }
+        val daysInMonthSoFar = monthCal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+        val effectiveFirstUsage = firstUsageTimestampMillis?.takeIf { it > 0L }?.let { firstTs ->
+            val daysSinceFirst = inclusiveCalendarDaysBetween(firstTs, nowMillis)
+            val monthSpanDays = minOf(daysInMonthSoFar, daysSinceFirst).coerceAtLeast(1)
+            val spanCal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(Calendar.DAY_OF_YEAR, -(monthSpanDays - 1))
+            }
+            spanCal.timeInMillis
+        }
+        return compute(monthlySessions, monthlyNotes, nowMillis, effectiveFirstUsage)
     }
 
     fun compute(
@@ -248,10 +317,17 @@ object StudyStatsCalculator {
 
         val allActiveDates = (sessionSecondsByDate.keys + agendaMinutesByDate.keys).toSet()
         var totalMinutes = 0
+        var bestDayDateStr = ""
+        var bestDayMinutes = 0
         allActiveDates.forEach { dateKey ->
             val sessionMins = (((sessionSecondsByDate[dateKey] ?: 0L) + 30L) / 60L).toInt()
             val agendaMins = agendaMinutesByDate[dateKey] ?: 0
-            totalMinutes += maxOf(sessionMins, agendaMins)
+            val dayMins = maxOf(sessionMins, agendaMins)
+            totalMinutes += dayMins
+            if (dayMins > bestDayMinutes || (dayMins == bestDayMinutes && dayMins > 0 && dateKey > bestDayDateStr)) {
+                bestDayMinutes = dayMins
+                bestDayDateStr = dateKey
+            }
         }
 
         val todaySessionMins = (((sessionSecondsByDate[todayStr] ?: 0L) + 30L) / 60L).toInt()
@@ -313,6 +389,10 @@ object StudyStatsCalculator {
             totalTestsSolved = totalTests,
             totalTopicsReviewed = totalReviewed,
             totalDenemesSolved = totalDenemes,
+            bestDayDateStr = bestDayDateStr,
+            bestDayMinutes = bestDayMinutes,
+            topSubjectByTime = timeStageStats.firstOrNull(),
+            topSubjectByTests = subjectStageStats.firstOrNull(),
             practiceBySubject = subjectStats,
             practiceBySubjectAndStage = subjectStageStats,
             timeBySubjectAndStage = timeStageStats,
@@ -320,3 +400,160 @@ object StudyStatsCalculator {
         )
     }
 }
+
+enum class PeriodReportType {
+    WEEKLY,
+    MONTHLY
+}
+
+data class PeriodicReportSummary(
+    val periodKey: String,
+    val periodType: PeriodReportType,
+    val startDateStr: String,
+    val endDateStr: String,
+    val stats: DashboardStats,
+    val pomodoroBlocks: Int = 0
+)
+
+object StudyReportEvaluator {
+
+    private fun dateKeyOfSession(session: StudySession): String {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return session.dateFormatted.ifBlank { dateFmt.format(Date(session.timestamp)) }
+    }
+
+    fun computeRangeStats(
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        startDateStr: String,
+        endDateStr: String,
+        referenceNowMillis: Long = System.currentTimeMillis()
+    ): Pair<DashboardStats, Int> {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val filteredSessions = sessions.filter { s ->
+            val key = dateKeyOfSession(s)
+            key >= startDateStr && key <= endDateStr
+        }
+        val filteredNotes = notes.filter { n ->
+            n.dateStr >= startDateStr && n.dateStr <= endDateStr
+        }
+        val rangeStartMillis = try {
+            dateFmt.parse(startDateStr)?.time
+        } catch (_: Exception) {
+            null
+        }
+        val rangeEndMillis = try {
+            dateFmt.parse(endDateStr)?.time?.coerceAtMost(referenceNowMillis)
+        } catch (_: Exception) {
+            referenceNowMillis
+        } ?: referenceNowMillis
+
+        val stats = StudyStatsCalculator.compute(
+            sessions = filteredSessions,
+            notes = filteredNotes,
+            nowMillis = rangeEndMillis,
+            firstUsageTimestampMillis = rangeStartMillis
+        )
+        val pomos = filteredSessions
+            .filter { it.sessionType == "POMODORO" }
+            .sumOf { it.blocksCompleted }
+        return stats to pomos
+    }
+
+    fun evaluatePendingReport(
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        lastReportedWeekKey: String,
+        lastReportedMonthKey: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PeriodicReportSummary? {
+        if (sessions.isEmpty() && notes.isEmpty()) return null
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val calNow = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        // 1. Month-end report (triggered on last day of active month, or in the following month if missed)
+        val isLastDayOfMonth = calNow.get(Calendar.DAY_OF_MONTH) == calNow.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val targetMonthCal = (calNow.clone() as Calendar).apply {
+            if (!isLastDayOfMonth) {
+                add(Calendar.MONTH, -1)
+            }
+        }
+        val mStartCal = (targetMonthCal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val mEndCal = (targetMonthCal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }
+        val mStartStr = dateFmt.format(mStartCal.time)
+        val mEndStr = dateFmt.format(mEndCal.time)
+        val mKey = "M_${mStartStr.substring(0, 7)}"
+        if (lastReportedMonthKey != mKey) {
+            val (mStats, mPomos) = computeRangeStats(sessions, notes, mStartStr, mEndStr, nowMillis)
+            if (hasAnyReportData(mStats, mPomos)) {
+                return PeriodicReportSummary(
+                    periodKey = mKey,
+                    periodType = PeriodReportType.MONTHLY,
+                    startDateStr = mStartStr,
+                    endDateStr = mEndStr,
+                    stats = mStats,
+                    pomodoroBlocks = mPomos
+                )
+            }
+        }
+
+        // 2. Weekly completion report (most recently finished Monday..Sunday week)
+        val currentWeekMonday = (calNow.clone() as Calendar).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            val diff = when (get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> 0
+                Calendar.TUESDAY -> 1
+                Calendar.WEDNESDAY -> 2
+                Calendar.THURSDAY -> 3
+                Calendar.FRIDAY -> 4
+                Calendar.SATURDAY -> 5
+                Calendar.SUNDAY -> 6
+                else -> 0
+            }
+            add(Calendar.DAY_OF_YEAR, -diff)
+        }
+        val prevWeekMonday = (currentWeekMonday.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -7)
+        }
+        val prevWeekSunday = (currentWeekMonday.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val wStartStr = dateFmt.format(prevWeekMonday.time)
+        val wEndStr = dateFmt.format(prevWeekSunday.time)
+        val wKey = "W_${wStartStr}_$wEndStr"
+        if (lastReportedWeekKey != wKey) {
+            val (wStats, wPomos) = computeRangeStats(sessions, notes, wStartStr, wEndStr, nowMillis)
+            if (hasAnyReportData(wStats, wPomos)) {
+                return PeriodicReportSummary(
+                    periodKey = wKey,
+                    periodType = PeriodReportType.WEEKLY,
+                    startDateStr = wStartStr,
+                    endDateStr = wEndStr,
+                    stats = wStats,
+                    pomodoroBlocks = wPomos
+                )
+            }
+        }
+
+        return null
+    }
+
+    private fun hasAnyReportData(stats: DashboardStats, pomodoroBlocks: Int): Boolean {
+        return stats.totalAllTimeMinutes > 0 ||
+            stats.totalTestsSolved > 0 ||
+            stats.totalTopicsReviewed > 0 ||
+            stats.totalDenemesSolved > 0 ||
+            pomodoroBlocks > 0
+    }
+}
+

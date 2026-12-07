@@ -6,11 +6,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Looper
 import android.widget.Toast
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
@@ -30,13 +34,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.database.AppDatabase
 import com.example.data.model.AgendaSubjectBullet
 import com.example.data.model.DailyNote
+import com.example.data.model.PeriodReportType
 import com.example.data.model.SavedBookEntry
 import com.example.data.model.SavedBookHelper
+import com.example.data.model.StudyReportEvaluator
 import com.example.data.model.StudySession
 import com.example.data.model.StudyStatsCalculator
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.StudyRepository
 import com.example.service.DailyReminderReceiver
+import com.example.ui.screens.computeFocusOverlayBrightness
 import com.example.ui.viewmodel.PomodoroState
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.ActiveTimerManager
@@ -44,6 +51,8 @@ import com.example.util.AppActionLogger
 import com.example.util.BackupHelper
 import com.example.util.LocalSyncHelper
 import com.example.util.NotificationHelper
+import com.example.util.StudyPdfReportData
+import com.example.util.StudyPdfReportHelper
 import com.example.util.TranslationHelper
 import com.example.widget.AllExamsWidgetProvider
 import com.example.widget.ExamCountdownWidgetProvider
@@ -62,6 +71,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -201,7 +211,10 @@ class AppUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timer_hub_tab_1").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("pomo_start_btn").performClick()
+        composeTestRule.onNodeWithTag("pomo_start_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("pomo_stage_KARISIK").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_start_btn").assertIsEnabled().performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(0, composeTestRule.onAllNodesWithText("sessiz", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
@@ -627,6 +640,8 @@ class AppUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timer_hub_tab_1").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_stage_KARISIK").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pomo_start_btn").performClick()
         composeTestRule.waitForIdle()
 
@@ -645,6 +660,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dark_focus_time_text").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Ana Sayfa").fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodesWithText("Acil Durum (Duraklat)").fetchSemanticsNodes().size)
@@ -775,7 +791,7 @@ class AppUiTest {
 
         composeTestRule.onNodeWithTag("detailed_statistics_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Detaylı İstatistikler").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Tüm Zamanlar", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("stats_back_btn").performClick()
         composeTestRule.waitForIdle()
@@ -814,10 +830,14 @@ class AppUiTest {
     @Test
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
     fun `timer screen replaces Deneme Sinavi with Brans Denemesi filtered by stage`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveTimerManager.resetCustomTimer(context)
         completeOnboarding("Kaan", "Sayısal", "YKS")
         composeTestRule.onNodeWithTag("nav_tab_timer_hub").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timer_hub_tab_0").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_stage_TYT").performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(0, composeTestRule.onAllNodesWithText("Deneme Sınavı", ignoreCase = true).fetchSemanticsNodes().size)
@@ -826,13 +846,13 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("timer_brans_chip").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("timer_brans_deneme_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("branch_subject_Paragraf").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("timer_brans_deneme_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("branch_subject_Paragraf").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("timer_stage_AYT").performClick()
+        composeTestRule.onNodeWithTag("timer_stage_AYT").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("branch_subject_Paragraf")).fetchSemanticsNodes().size)
-        composeTestRule.onNodeWithTag("branch_subject_Fizik").performClick()
+        composeTestRule.onNodeWithTag("branch_subject_Fizik").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
@@ -848,6 +868,12 @@ class AppUiTest {
         }
         composeTestRule.waitForIdle()
 
+        // Step 0 shows single Restore Progress entry button and opens Wi-Fi + Backup chooser
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_sync_btn")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("onboarding_restore_entry_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_restore_entry_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_restore_chooser_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_sync_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_wifi_sync_dialog").assertIsDisplayed()
@@ -863,6 +889,17 @@ class AppUiTest {
         composeTestRule.onNodeWithText("Kapat").performClick()
         composeTestRule.waitForIdle()
 
+        // Step 1 hides restore/Wi-Fi buttons and shows Back button returning to Step 0
+        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_restore_entry_btn")).fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_restore_btn")).fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_sync_btn_step1")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("onboarding_back_step_0_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_back_step_0_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_restore_entry_btn").assertIsDisplayed()
+
         completeOnboarding("Deniz", "Sayısal", "YKS")
         composeTestRule.onNodeWithTag("dashboard_more_menu_btn").performClick()
         composeTestRule.waitForIdle()
@@ -870,7 +907,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         scrollVerticalListToTag("settings_about_card")
-        composeTestRule.onNodeWithText("Sürüm 0.0.6").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sürüm 0.0.7").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Tüm Verileri Sil", ignoreCase = true).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("settings_clear_data")).fetchSemanticsNodes().size)
 
@@ -1362,7 +1399,8 @@ class AppUiTest {
         assertEquals("KARISIK", vm.pomoExamStage.value)
         assertEquals("Karışık", vm.selectedSubject.value)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("pomo_subject_list")).fetchSemanticsNodes().size)
-        composeTestRule.onNodeWithTag("pomo_karisik_info").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("pomo_karisik_info")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("pomo_start_btn").assertIsEnabled()
         val mixedPomoSubjects = vm.getSubjectsForTrackAndStage(stage = vm.pomoExamStage.value)
         assertTrue(mixedPomoSubjects.contains("TYT Türkçe"))
         assertTrue(mixedPomoSubjects.contains("Fizik"))
@@ -1376,7 +1414,8 @@ class AppUiTest {
         assertEquals("KARISIK", vm.stopwatchExamStage.value)
         assertEquals("Karışık", vm.stopwatchSubject.value)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("stopwatch_subject_list")).fetchSemanticsNodes().size)
-        composeTestRule.onNodeWithTag("stopwatch_karisik_info").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("stopwatch_karisik_info")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").assertIsEnabled()
         val mixedSwSubjects = vm.getSubjectsForTrackAndStage(stage = vm.stopwatchExamStage.value)
         assertTrue(mixedSwSubjects.contains("Paragraf"))
         assertTrue(mixedSwSubjects.contains("Geometri"))
@@ -1384,29 +1423,29 @@ class AppUiTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
-    fun `widgets reflect light accent dark neutral border and pitch black accent edge border in real time`() {
+    fun `widgets reflect unified pink light dark neutral border and pitch black pink edge border in real time`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
         val vmContext = vm.getApplication<android.app.Application>()
-        val tealHex = "#FF00BFA5"
-        val tealColor = Color.parseColor(tealHex)
+        val pinkHex = "#FF2D75"
+        val pinkColor = Color.parseColor(pinkHex)
 
-        // 1. Light mode with accent
+        // 1. Light mode enforces unified Pink
         composeTestRule.runOnUiThread {
-            vm.updateAccentColorHex(tealHex)
+            vm.updateAccentColorHex("#FF00BFA5")
             vm.updateThemeMode("LIGHT")
             vm.setPitchBlackDarkEnabled(false)
         }
         composeTestRule.waitForIdle()
-        assertEquals(tealHex, UserPreferences(vmContext).appAccentColorHex)
+        assertEquals(pinkHex, UserPreferences(vmContext).appAccentColorHex)
         val lightPalette = ExamWidgetUpdater.resolveWidgetTheme(vmContext)
         assertFalse(lightPalette.isDark)
         assertFalse(lightPalette.isPitchBlack)
-        assertEquals(0xFFFEF7FF.toInt(), lightPalette.backgroundColor)
-        assertEquals(0xFFE7E0EC.toInt(), lightPalette.borderColor)
-        assertEquals(tealColor, lightPalette.primaryColor)
+        assertEquals(0xFFFFF8FA.toInt(), lightPalette.backgroundColor)
+        assertEquals(0xFFE5CED7.toInt(), lightPalette.borderColor)
+        assertEquals(pinkColor, lightPalette.primaryColor)
 
-        // 2. Dark mode without pitch-black: dark surface & neutral dark border (not accent border)
+        // 2. Dark mode without pitch-black: dark surface & cohesive neutral dark border
         composeTestRule.runOnUiThread {
             vm.updateThemeMode("DARK")
             vm.setPitchBlackDarkEnabled(false)
@@ -1415,10 +1454,10 @@ class AppUiTest {
         val darkPalette = ExamWidgetUpdater.resolveWidgetTheme(vmContext)
         assertTrue(darkPalette.isDark)
         assertFalse(darkPalette.isPitchBlack)
-        assertEquals(0xFF1C1B22.toInt(), darkPalette.backgroundColor)
-        assertEquals(0xFF33303C.toInt(), darkPalette.borderColor)
+        assertEquals(0xFF20191D.toInt(), darkPalette.backgroundColor)
+        assertEquals(0xFF4A333E.toInt(), darkPalette.borderColor)
 
-        // 3. Dark mode + pitch-black enabled: pure #000000 background + accent-colored outer edge border
+        // 3. Dark mode + pitch-black enabled: pure #000000 background + pink-tinted narrow outer edge border
         composeTestRule.runOnUiThread {
             vm.setPitchBlackDarkEnabled(true)
         }
@@ -1427,12 +1466,12 @@ class AppUiTest {
         assertTrue(pitchBlackPalette.isDark)
         assertTrue(pitchBlackPalette.isPitchBlack)
         assertEquals(Color.BLACK, pitchBlackPalette.backgroundColor)
-        assertTrue(pitchBlackPalette.borderColor != 0xFF33303C.toInt())
-        assertTrue(Color.green(pitchBlackPalette.borderColor) > 120) // Teal green channel reflected on border
+        assertTrue(pitchBlackPalette.borderColor != 0xFF4A333E.toInt())
+        assertTrue(Color.red(pitchBlackPalette.borderColor) > Color.green(pitchBlackPalette.borderColor))
 
         // Sync context prefs & verify all 4 widget layouts inflate & apply dynamic RemoteViews without error
         UserPreferences(context).apply {
-            appAccentColorHex = tealHex
+            appAccentColorHex = pinkHex
             appThemeMode = "DARK"
             isPitchBlackDarkEnabled = true
         }
@@ -1650,8 +1689,13 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("dashboard_stats_detail_btn").performClick()
         composeTestRule.waitForIdle()
 
+        scrollVerticalListToTag("stats_sessions_toggle")
+        composeTestRule.onNodeWithTag("stats_sessions_toggle").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("Henüz kayıtlı çalışma oturumu bulunmuyor.").fetchSemanticsNodes().size)
+
         scrollVerticalListToTag("stats_notes_toggle")
         composeTestRule.onNodeWithTag("stats_notes_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Gün Sonu Notları (1)").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Bugün çok verimli paydos yaptım").fetchSemanticsNodes().size)
 
         composeTestRule.onNodeWithTag("stats_notes_toggle").performClick()
@@ -1679,19 +1723,16 @@ class AppUiTest {
         assertEquals(1, UserPreferences(vmCtx).selectedDashboardExamIndex)
         assertEquals("AYT 2027", UserPreferences(vmCtx).selectedDashboardExamTitle)
 
-        // Verify pitch-black widget uses full opacity border and black-to-accent radial gradient bitmap
+        // Verify pitch-black widget uses pure black fill and cohesive pink outer border
         UserPreferences(context).apply {
-            appAccentColorHex = "#FF00BFA5"
+            appAccentColorHex = "#FFFF2D75"
             appThemeMode = "DARK"
             isPitchBlackDarkEnabled = true
         }
         val pitchPalette = ExamWidgetUpdater.resolveWidgetTheme(context)
+        assertEquals(Color.BLACK, pitchPalette.backgroundColor)
         assertEquals(255, Color.alpha(pitchPalette.borderColor))
-        assertTrue(Color.green(pitchPalette.borderColor) > 120)
-        val gradientBmp = ExamWidgetUpdater.getOrCreatePitchBlackGradientBitmap(pitchPalette.accentColor)
-        assertEquals(Color.BLACK, gradientBmp.getPixel(gradientBmp.width / 2, gradientBmp.height / 2))
-        val edgePixel = gradientBmp.getPixel(gradientBmp.width - 10, gradientBmp.height / 2)
-        assertTrue(Color.green(edgePixel) > 80)
+        assertTrue(Color.red(pitchPalette.borderColor) in 50..110)
 
         // Verify stopwatch widget hides Chronometer & displays 00:00 after reset
         ActiveTimerManager.startStopwatch(context, "Matematik")
@@ -1710,7 +1751,7 @@ class AppUiTest {
         assertEquals("00:00", staticTv.text.toString())
         assertEquals(android.view.View.GONE, chrono.visibility)
         val swBgImg = swView.findViewById<android.widget.ImageView>(R.id.widget_bg_fill_layer)
-        assertTrue(swBgImg.drawable is android.graphics.drawable.BitmapDrawable)
+        assertFalse(swBgImg.drawable is android.graphics.drawable.BitmapDrawable)
 
         // Verify small widget index & title persistence
         val singleId = shadowMgr.createWidget(ExamCountdownWidgetProvider::class.java, R.layout.widget_exam_countdown)
@@ -1735,7 +1776,7 @@ class AppUiTest {
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
     fun `applicationId is com alierdemsenol baslayalim and standardized labels have no emojis firar or dnd`() {
         assertEquals("com.alierdemsenol.baslayalim", BuildConfig.APPLICATION_ID)
-        assertEquals("0.0.6", BuildConfig.VERSION_NAME)
+        assertEquals("0.0.7", BuildConfig.VERSION_NAME)
 
         val forbidden = listOf("firar", "acil durum", "aynen devam", "rahatsız etmeyin", "rahatsiz etmeyin")
         val allTextKeys = listOf(
@@ -1763,6 +1804,10 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("timer_hub_tab_0").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("timer_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_tyt_deneme_chip").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timer_start_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("timer_focus_lock_btn").assertIsDisplayed()
@@ -1834,8 +1879,8 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("stopwatch_save_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("stopwatch_save_stage_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("stopwatch_karisik_before_lap_section").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("stopwatch_karisik_after_lap_section").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_karisik_before_lap_section").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_karisik_after_lap_section").performScrollTo().assertIsDisplayed()
 
         // 1. Confirm WITHOUT choosing optional subjects -> saves single "Karışık" session
         composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").performClick()
@@ -1897,5 +1942,623 @@ class AppUiTest {
         assertEquals(2, splitSessions.size)
         assertTrue(splitSessions.any { it.subject == "Matematik" && it.durationSeconds in 118L..125L && it.examStage == "KARISIK" })
         assertTrue(splitSessions.any { it.subject == "Fizik" && it.durationSeconds in 55L..65L && it.examStage == "KARISIK" })
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `focus mode shows distraction-free media controls only when music is active and app includes GPLv3 assets`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        Shadows.shadowOf(audioManager).setIsMusicActive(true)
+
+        // Verify bundled GPLv3 license asset exists and attributes Ali Erdem Şenol (2026)
+        val licenseText = context.assets.open("LICENSE.txt").bufferedReader().use { it.readText() }
+        assertTrue(licenseText.contains("GNU GENERAL PUBLIC LICENSE"))
+        assertTrue(licenseText.contains("Version 3"))
+        assertTrue(licenseText.contains("Ali Erdem Şenol"))
+        assertTrue(licenseText.contains("2026"))
+
+        completeOnboarding("Emre", "Sayısal", "YKS")
+        composeTestRule.onNodeWithTag("nav_tab_timer_hub").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_hub_tab_1").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pomo_stage_KARISIK").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_start_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_focus_lock_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.advanceTimeBy(5_500L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_controls").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_prev").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_play_pause").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_next").assertIsDisplayed()
+
+        // Tapping media controls dispatches key without exiting focus lock
+        composeTestRule.onNodeWithTag("dark_focus_media_next").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+
+        Shadows.shadowOf(audioManager).setIsMusicActive(false)
+        ActiveTimerManager.resetPomodoro(context)
+    }
+
+    @Test
+    fun `exam dates default to exact 0930 times for TYT Jun 19 AYT Jun 20 and MSU Mar 20`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        UserPreferences(context).clear()
+        val prefs = UserPreferences(context)
+
+        val tytCal = Calendar.getInstance().apply { timeInMillis = prefs.customTytExamDate }
+        assertEquals(2027, tytCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JUNE, tytCal.get(Calendar.MONTH))
+        assertEquals(19, tytCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(9, tytCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, tytCal.get(Calendar.MINUTE))
+
+        val aytCal = Calendar.getInstance().apply { timeInMillis = prefs.customAytExamDate }
+        assertEquals(2027, aytCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JUNE, aytCal.get(Calendar.MONTH))
+        assertEquals(20, aytCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(9, aytCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, aytCal.get(Calendar.MINUTE))
+
+        val msuCal = Calendar.getInstance().apply { timeInMillis = prefs.customMsuExamDate }
+        assertEquals(2027, msuCal.get(Calendar.YEAR))
+        assertEquals(Calendar.MARCH, msuCal.get(Calendar.MONTH))
+        assertEquals(20, msuCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(9, msuCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, msuCal.get(Calendar.MINUTE))
+    }
+
+    @Test
+    fun `focus overlay brightness scales with ambient light unless battery saver is active`() {
+        // Battery saver forces ultra-low brightness regardless of high lux or light sensor availability
+        assertEquals(0.02f, computeFocusOverlayBrightness(lux = 1200f, hasLightSensor = true, isBatterySaver = true), 0.001f)
+        // Missing light sensor falls back to ultra-low dim brightness
+        assertEquals(0.02f, computeFocusOverlayBrightness(lux = null, hasLightSensor = false, isBatterySaver = false), 0.001f)
+        // Ambient light sensor brightens comfortably in daylight without blinding darkness
+        val darkEnv = computeFocusOverlayBrightness(lux = 5f, hasLightSensor = true, isBatterySaver = false)
+        val brightEnv = computeFocusOverlayBrightness(lux = 900f, hasLightSensor = true, isBatterySaver = false)
+        assertTrue(brightEnv > darkEnv)
+        assertTrue(darkEnv >= 0.03f)
+        assertTrue(brightEnv <= 0.55f)
+    }
+
+    @Test
+    fun `periodic report evaluator triggers weekly and monthly summaries when period has data`() {
+        val emptyEval = StudyReportEvaluator.evaluatePendingReport(
+            sessions = emptyList(),
+            notes = emptyList(),
+            lastReportedWeekKey = "",
+            lastReportedMonthKey = ""
+        )
+        assertEquals(null, emptyEval)
+
+        // Monday 2026-06-08 after prior week (2026-06-01 .. 2026-06-07) and prior month (2026-05)
+        val refCal = Calendar.getInstance().apply {
+            set(2026, Calendar.JUNE, 8, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val maySessionCal = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 25, 14, 0, 0)
+        }
+        val prevWeekSessionCal = Calendar.getInstance().apply {
+            set(2026, Calendar.JUNE, 3, 14, 0, 0)
+        }
+        val sessions = listOf(
+            StudySession(
+                subject = "Matematik",
+                durationSeconds = 3600L,
+                sessionType = "POMODORO",
+                blocksCompleted = 2,
+                dateFormatted = "2026-05-25",
+                timestamp = maySessionCal.timeInMillis
+            ),
+            StudySession(
+                subject = "Fizik",
+                durationSeconds = 2400L,
+                sessionType = "KRONOMETRE",
+                dateFormatted = "2026-06-03",
+                timestamp = prevWeekSessionCal.timeInMillis
+            )
+        )
+
+        val monthlyReport = StudyReportEvaluator.evaluatePendingReport(
+            sessions = sessions,
+            notes = emptyList(),
+            lastReportedWeekKey = "",
+            lastReportedMonthKey = "",
+            nowMillis = refCal.timeInMillis
+        )
+        assertNotNull(monthlyReport)
+        assertEquals(PeriodReportType.MONTHLY, monthlyReport!!.periodType)
+        assertEquals(60, monthlyReport.stats.totalAllTimeMinutes)
+
+        val weeklyReport = StudyReportEvaluator.evaluatePendingReport(
+            sessions = sessions,
+            notes = emptyList(),
+            lastReportedWeekKey = "",
+            lastReportedMonthKey = monthlyReport.periodKey,
+            nowMillis = refCal.timeInMillis
+        )
+        assertNotNull(weeklyReport)
+        assertEquals(PeriodReportType.WEEKLY, weeklyReport!!.periodType)
+        assertEquals("2026-06-01", weeklyReport.startDateStr)
+        assertEquals("2026-06-07", weeklyReport.endDateStr)
+        assertEquals(40, weeklyReport.stats.totalAllTimeMinutes)
+    }
+
+    @Test
+    fun `pdf report helper produces valid PDF bytes from study stats sessions and notes`() {
+        val now = System.currentTimeMillis()
+        val sessions = listOf(
+            StudySession(
+                subject = "Matematik",
+                durationSeconds = 3600L,
+                sessionType = "POMODORO",
+                blocksCompleted = 2,
+                examStage = "TYT",
+                dateFormatted = "2026-11-18",
+                timestamp = now
+            )
+        )
+        val notes = listOf(
+            DailyNote(
+                dateStr = "2026-11-18",
+                noteText = "Olasılık ve Problemler tekrar edildi.",
+                studyDurationMinutes = 60,
+                subjectBulletsJson = DailyNote.encodeBullets(
+                    listOf(
+                        AgendaSubjectBullet(
+                            subject = "Problem",
+                            topic = "Yaş Problemleri",
+                            studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                            testCount = 3,
+                            examStage = "TYT",
+                            sourceBook = "Bilgi Sarmal"
+                        )
+                    )
+                ),
+                timestamp = now
+            )
+        )
+        val stats = StudyStatsCalculator.compute(sessions, notes, nowMillis = now, firstUsageTimestampMillis = now)
+        val baos = ByteArrayOutputStream()
+        StudyPdfReportHelper.writePdfReport(
+            outputStream = baos,
+            data = StudyPdfReportData(
+                userName = "Deniz",
+                examTarget = "YKS",
+                userTrack = "Sayısal",
+                lang = "TR",
+                stats = stats,
+                sessions = sessions,
+                notes = notes
+            )
+        )
+        val bytes = baos.toByteArray()
+        assertTrue(bytes.size > 500)
+        assertEquals("%PDF-", String(bytes, 0, 5, Charsets.US_ASCII))
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `focus lock drag holds at end and unlocks only on release while hiding stopwatch label and timer percent`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+        completeOnboarding("Can", "Sayısal", "YKS")
+
+        // 1. Countdown Timer Focus Mode hides % completion pill and unlocks only on release
+        composeTestRule.onNodeWithTag("nav_tab_timer_hub").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_hub_tab_0").performClick()
+        composeTestRule.waitForIdle()
+
+        // Verify contextual side-by-side Full Mock + Branş chips based on TYT vs AYT stage selection
+        composeTestRule.onNodeWithTag("timer_start_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("timer_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_tyt_deneme_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("timer_brans_chip").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("timer_ayt_deneme_chip")).fetchSemanticsNodes().size)
+
+        composeTestRule.onNodeWithTag("timer_tyt_deneme_chip").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_full_deneme_card").assertIsDisplayed()
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        assertEquals(165 * 60, vm.timerTotalSeconds.value)
+
+        composeTestRule.onNodeWithTag("timer_stage_AYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_ayt_deneme_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("timer_brans_chip").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("timer_tyt_deneme_chip")).fetchSemanticsNodes().size)
+
+        composeTestRule.onNodeWithTag("timer_ayt_deneme_chip").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(180 * 60, vm.timerTotalSeconds.value)
+
+        composeTestRule.onNodeWithTag("timer_start_btn").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_focus_lock_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.advanceTimeBy(5_500L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("%0", substring = true).fetchSemanticsNodes().size)
+
+        // First tap reveals unlock icon without unlocking
+        composeTestRule.onNodeWithTag("dark_focus_overlay").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_unlock_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_unlock_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_unlock_thumb").assertIsDisplayed()
+
+        // Drag to end WITHOUT releasing -> still locked in overlay!
+        composeTestRule.onNodeWithTag("dark_focus_unlock_thumb").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(300f, 0f))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+        // Now release at the end -> unlocks cleanly!
+        composeTestRule.onNodeWithTag("dark_focus_unlock_thumb").performTouchInput {
+            up()
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("dark_focus_overlay")).fetchSemanticsNodes().size)
+
+        // 2. Stopwatch Focus Mode shows digital clock and hides status label ("Kronometre Çalışıyor")
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_stage_KARISIK").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_focus_lock_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(5_500L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("Kronometre Çalışıyor").fetchSemanticsNodes().size)
+
+        composeTestRule.runOnUiThread { vm.clearFocusLock() }
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `stopwatch book switch works in all modes and statistics exports pdf and agenda groups math`(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        db.studySessionDao().clearAllSessions()
+        db.dailyNoteDao().clearAllNotes()
+        ActiveTimerManager.resetStopwatch(context)
+
+        completeOnboarding("Sude", "Sayısal", "YKS")
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+
+        // 1. Stopwatch Subject mode with lap book switch
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        val snapField = ActiveTimerManager::class.java.getDeclaredField("_snapshot")
+        snapField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val snapFlow = snapField.get(ActiveTimerManager) as kotlinx.coroutines.flow.MutableStateFlow<com.example.util.ActiveTimerSnapshot>
+        composeTestRule.runOnUiThread {
+            val baseNow = System.currentTimeMillis()
+            ActiveTimerManager.startStopwatch(context, "Matematik")
+            snapFlow.value = snapFlow.value.copy(
+                stopwatch = snapFlow.value.stopwatch.copy(
+                    active = true,
+                    isRunning = true,
+                    startEpochMs = baseNow - 100_000L,
+                    accumulatedMs = 0L,
+                    subject = "Matematik",
+                    examStage = "TYT"
+                )
+            )
+            vm.addStopwatchLap()
+            snapFlow.value = snapFlow.value.copy(
+                stopwatch = snapFlow.value.stopwatch.copy(
+                    startEpochMs = baseNow - 160_000L
+                )
+            )
+            vm.pauseStopwatch()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_save_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_allmodes_lap_split_section").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sw_before_book_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sw_after_book_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        // 2. Agenda Math Accordion groups Problem + Geometri into Matematik Toplami
+        composeTestRule.onNodeWithTag("nav_tab_main").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_ajandam_card")
+        composeTestRule.onNodeWithTag("dashboard_ajandam_card").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_math_chip_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_math_chip_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_math_chips_row").assertIsDisplayed()
+
+        // Add Problem (3 tests) + Geometri (2 tests) for today via ViewModel and verify collapsed combined summary (5 Tests)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        composeTestRule.runOnUiThread {
+            vm.saveAgendaEntry(
+                dateStr = todayStr,
+                studyDurationMinutes = 90,
+                subjectBullets = listOf(
+                    AgendaSubjectBullet("Problem", "Hız Problemleri", AgendaSubjectBullet.STUDY_TYPE_PRACTICE, testCount = 3, examStage = "TYT"),
+                    AgendaSubjectBullet("Geometri", "Üçgenler", AgendaSubjectBullet.STUDY_TYPE_PRACTICE, testCount = 2, examStage = "TYT")
+                ),
+                noteText = "Matematik blok",
+                showToast = false
+            )
+        }
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onAllNodesWithText("2 kayıt • 5 Test", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        scrollVerticalListToTag("agenda_math_group_toggle")
+        composeTestRule.onNodeWithTag("agenda_math_group_toggle").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("2 kayıt • 5 Test", substring = true).performScrollTo().assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("Hız Problemleri").fetchSemanticsNodes().size)
+
+        // Expand math accordion to view Problem & Geometri rows
+        composeTestRule.onNodeWithTag("agenda_math_group_toggle").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Hız Problemleri").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Üçgenler").performScrollTo().assertIsDisplayed()
+
+        // 3. Statistics PDF export dialog via 3-dot overflow menu
+        scrollVerticalListToTag("agenda_back_btn")
+        composeTestRule.onNodeWithTag("agenda_back_btn").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_stats_detail_btn")
+        composeTestRule.onNodeWithTag("dashboard_stats_detail_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_more_menu_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_menu_export_pdf").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_pdf_export_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_pdf_save_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_pdf_share_btn").assertIsDisplayed()
+        Unit
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `onboarding visual guide opens from welcome starts on kronometre and advances through all 5 slides`() {
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        composeTestRule.runOnUiThread {
+            vm.resetProfileAndOnboarding()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("onboarding_next_guide_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        // Slide 1: Kronometre
+        composeTestRule.onNodeWithTag("guide_slide_title_stopwatch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_guide_next_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Slide 2: Sayaç
+        composeTestRule.onNodeWithTag("guide_slide_title_timer").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_guide_next_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Slide 3: Pomodoro
+        composeTestRule.onNodeWithTag("guide_slide_title_pomodoro").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_guide_next_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Slide 4: Ajanda
+        composeTestRule.onNodeWithTag("guide_slide_title_agenda").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_guide_next_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Slide 5: İstatistik -> Finish guide to Setup step
+        composeTestRule.onNodeWithTag("guide_slide_title_stats").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_guide_next_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("onboarding_name_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_start_btn").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `fresh start gating resets after finish and widget save dialog gates until stage and subject chosen`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+        ActiveTimerManager.resetPomodoro(context)
+        completeOnboarding("Lina", "Sayısal", "YKS")
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+
+        // 1. All 3 counters start unselected with Start buttons disabled
+        composeTestRule.onNodeWithTag("nav_tab_timer_hub").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_start_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("timer_hub_tab_1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_start_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").assertIsNotEnabled()
+
+        // 2. Selecting TYT + Matematik enables stopwatch, resetting clears back to disabled
+        composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("stopwatch_subject_Matematik").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_pause_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_delete_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("", vm.stopwatchExamStage.value)
+        assertEquals("", vm.stopwatchSubject.value)
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").assertIsNotEnabled()
+
+        // 3. Simulating widget Kaydet intent opens save dialog with unselected stage & gated confirm button
+        val snapField = ActiveTimerManager::class.java.getDeclaredField("_snapshot")
+        snapField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val snapFlow = snapField.get(ActiveTimerManager) as kotlinx.coroutines.flow.MutableStateFlow<com.example.util.ActiveTimerSnapshot>
+        composeTestRule.runOnUiThread {
+            snapFlow.value = snapFlow.value.copy(
+                stopwatch = snapFlow.value.stopwatch.copy(
+                    active = true,
+                    isRunning = false,
+                    startEpochMs = 0L,
+                    accumulatedMs = 65_000L,
+                    subject = "",
+                    examStage = ""
+                )
+            )
+            vm.requestOpenStopwatchSaveDialog()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_save_stage_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("stopwatch_dialog_stage_KARISIK").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        ActiveTimerManager.resetStopwatch(context)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `statistics period switcher highlights and collapsible session history render and export peak metrics`(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        db.studySessionDao().clearAllSessions()
+        db.dailyNoteDao().clearAllNotes()
+
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayStr = fmt.format(Date(now))
+        val prevDayCal = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, -2)
+        }
+        val prevDayStr = fmt.format(prevDayCal.time)
+
+        db.studySessionDao().insertSession(
+            StudySession(
+                subject = "Fizik",
+                durationSeconds = 7200L,
+                sessionType = "POMODORO",
+                blocksCompleted = 2,
+                examStage = "AYT",
+                dateFormatted = todayStr,
+                timestamp = now
+            )
+        )
+        db.studySessionDao().insertSession(
+            StudySession(
+                subject = "Türkçe",
+                durationSeconds = 1800L,
+                sessionType = "KRONOMETRE",
+                examStage = "TYT",
+                dateFormatted = prevDayStr,
+                timestamp = prevDayCal.timeInMillis
+            )
+        )
+        db.dailyNoteDao().insertOrUpdateNote(
+            DailyNote(
+                dateStr = todayStr,
+                noteText = "Fizik ve Paragraf günü",
+                studyDurationMinutes = 150,
+                subjectBulletsJson = DailyNote.encodeBullets(
+                    listOf(
+                        AgendaSubjectBullet(
+                            subject = "TYT Türkçe",
+                            topic = "Paragraf",
+                            studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                            testCount = 9,
+                            examStage = "TYT"
+                        )
+                    )
+                ),
+                timestamp = now
+            )
+        )
+
+        val stats = StudyStatsCalculator.compute(
+            sessions = db.studySessionDao().getAllSessionsOnce(),
+            notes = db.dailyNoteDao().getAllNotesOnce(),
+            nowMillis = now,
+            firstUsageTimestampMillis = prevDayCal.timeInMillis
+        )
+        assertEquals(todayStr, stats.bestDayDateStr)
+        assertEquals(150, stats.bestDayMinutes)
+        assertEquals("Fizik", stats.topSubjectByTime?.subject)
+        assertEquals("TYT Türkçe", stats.topSubjectByTests?.subject)
+        assertEquals(9, stats.topSubjectByTests?.totalTests)
+
+        completeOnboarding("Kerem", "Sayısal", "YKS")
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        composeTestRule.runOnUiThread {
+            vm.pendingPeriodicReport.value?.let { vm.dismissPeriodicReport(it) }
+        }
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_stats_detail_btn")
+        composeTestRule.onNodeWithTag("dashboard_stats_detail_btn").performClick()
+        composeTestRule.waitForIdle()
+        // Dismiss periodic report dialog if it arrived concurrently while navigating
+        composeTestRule.runOnUiThread {
+            vm.pendingPeriodicReport.value?.let { vm.dismissPeriodicReport(it) }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("stats_period_WEEK").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_MONTH").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed()
+
+        scrollVerticalListToTag("stats_highlights_card")
+        composeTestRule.onNodeWithTag("stats_highlights_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_best_day_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_longest_subject_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_most_tests_row").assertIsDisplayed()
+
+        // Session history starts collapsed, expands on tap
+        scrollVerticalListToTag("stats_sessions_toggle")
+        composeTestRule.onNodeWithText("Oturum Geçmişi (2)").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("KRONOMETRE").fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("stats_sessions_toggle").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("stats_notes_toggle")
+        composeTestRule.onNodeWithText("Gün Sonu Notları (1)").assertIsDisplayed()
     }
 }

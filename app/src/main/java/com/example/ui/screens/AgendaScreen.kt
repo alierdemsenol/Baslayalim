@@ -1,9 +1,35 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,6 +146,8 @@ fun AgendaScreen(
     val allNotes by viewModel.allNotes.collectAsState()
     val allSessions by viewModel.allSessions.collectAsState()
     val savedBooks by viewModel.savedBooks.collectAsState()
+    val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
+    val animationsEnabled = com.example.ui.theme.LocalAnimationsEnabled.current && !isBatterySaverEnabled
     val toastEvent by viewModel.toastEvent.collectAsState()
     val context = LocalContext.current
 
@@ -161,6 +189,8 @@ fun AgendaScreen(
     var testCountInput by remember { mutableStateOf("1") }
     var isBookSectionExpanded by remember { mutableStateOf(false) }
     var sourceBookInput by remember { mutableStateOf("") }
+    var isMathChipsExpanded by remember { mutableStateOf(false) }
+    var isMathSummaryExpanded by remember { mutableStateOf(false) }
 
     // Deneme inputs
     val denemeOptions = remember(examTarget, userTrack, lang) {
@@ -443,12 +473,101 @@ fun AgendaScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Subject Quick Chips + "Diğer Ders"
+                        val mathSubjects = remember(trackSubjects) {
+                            trackSubjects.filter { isMathFamilySubject(it) }
+                        }
+                        val nonMathSubjects = remember(trackSubjects) {
+                            trackSubjects.filterNot { isMathFamilySubject(it) }
+                        }
+                        val firstMathIndex = remember(trackSubjects) {
+                            trackSubjects.indexOfFirst { isMathFamilySubject(it) }.coerceAtLeast(0)
+                        }
+                        val localizedMathNames = remember(mathSubjects, lang) {
+                            mathSubjects.map { TranslationHelper.localizeSubject(it, lang) }
+                        }
+                        val isAnyMathSelected = !useCustomSubject && bulletSubjectInput in localizedMathNames
+
+                        // Subject Quick Chips + Collapsible Math Group + "Diğer Ders"
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(trackSubjects, key = { it }) { rawSubject ->
+                            val beforeMath = nonMathSubjects.take(firstMathIndex.coerceAtMost(nonMathSubjects.size))
+                            val afterMath = nonMathSubjects.drop(firstMathIndex.coerceAtMost(nonMathSubjects.size))
+
+                            items(beforeMath, key = { it }) { rawSubject ->
+                                val locName = TranslationHelper.localizeSubject(rawSubject, lang)
+                                val isSel = !useCustomSubject && bulletSubjectInput == locName
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isSel) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                        .clickable {
+                                            useCustomSubject = false
+                                            bulletSubjectInput = locName
+                                            if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                                                selectedExamStage = inferStageFromSubject(rawSubject)
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = locName,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (mathSubjects.isNotEmpty()) {
+                                item(key = "math_family_toggle") {
+                                    val baseMathLabel = TranslationHelper.localizeSubject("Matematik", lang)
+                                    val chipText = if (isAnyMathSelected && bulletSubjectInput != baseMathLabel) {
+                                        "$baseMathLabel ($bulletSubjectInput)"
+                                    } else {
+                                        baseMathLabel
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isAnyMathSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.surfaceVariant
+                                            )
+                                            .clickable {
+                                                useCustomSubject = false
+                                                if (!isAnyMathSelected) {
+                                                    bulletSubjectInput = localizedMathNames.firstOrNull() ?: baseMathLabel
+                                                    if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                                                        selectedExamStage = inferStageFromSubject(mathSubjects.first())
+                                                    }
+                                                }
+                                                isMathChipsExpanded = !isMathChipsExpanded
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                            .testTag("agenda_math_chip_toggle"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = chipText,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isAnyMathSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = if (isMathChipsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                            contentDescription = baseMathLabel,
+                                            tint = if (isAnyMathSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            items(afterMath, key = { it }) { rawSubject ->
                                 val locName = TranslationHelper.localizeSubject(rawSubject, lang)
                                 val isSel = !useCustomSubject && bulletSubjectInput == locName
                                 Box(
@@ -485,6 +604,7 @@ fun AgendaScreen(
                                         )
                                         .clickable {
                                             useCustomSubject = true
+                                            isMathChipsExpanded = false
                                             if (trackSubjects.any {
                                                     TranslationHelper.localizeSubject(it, lang) == bulletSubjectInput
                                                 }
@@ -503,7 +623,60 @@ fun AgendaScreen(
                             }
                         }
 
-                        AnimatedVisibility(visible = useCustomSubject) {
+                        AnimatedVisibility(
+                            visible = isMathChipsExpanded && mathSubjects.isNotEmpty() && !useCustomSubject,
+                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("agenda_math_chips_row"),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                mathSubjects.forEachIndexed { mIdx, rawSub ->
+                                    val locName = TranslationHelper.localizeSubject(rawSub, lang)
+                                    val isSel = bulletSubjectInput == locName
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (isSel) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.surface
+                                            )
+                                            .clickable {
+                                                useCustomSubject = false
+                                                bulletSubjectInput = locName
+                                                if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                                                    selectedExamStage = inferStageFromSubject(rawSub)
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                                            .testTag("agenda_math_subchip_$mIdx"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = locName,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = useCustomSubject,
+                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                        ) {
                             Column {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedTextField(
@@ -596,7 +769,11 @@ fun AgendaScreen(
                         }
 
                         // SORU ÇÖZÜMÜ: TEST COUNT + AUTO-REVIEW NOTE + COLLAPSIBLE SOURCE BOOK
-                        AnimatedVisibility(visible = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) {
+                        AnimatedVisibility(
+                            visible = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                        ) {
                             Column {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Row(
@@ -717,7 +894,11 @@ fun AgendaScreen(
                                     )
                                 }
 
-                                AnimatedVisibility(visible = isBookSectionExpanded) {
+                                AnimatedVisibility(
+                                    visible = isBookSectionExpanded,
+                                    enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                                    exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                                ) {
                                     val bookSuggestions = remember(
                                         savedBooks,
                                         selectedExamStage,
@@ -793,7 +974,11 @@ fun AgendaScreen(
                         }
 
                         // DENEME SECTION (TYT / AYT(TRACK) / BRANŞ + TOTAL/CORRECT/WRONG + LIVE NET)
-                        AnimatedVisibility(visible = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                        AnimatedVisibility(
+                            visible = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_DENEME,
+                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                        ) {
                             Column {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
@@ -1024,17 +1209,107 @@ fun AgendaScreen(
                                 )
                             }
                         } else {
+                            val indexedBullets = bulletList.mapIndexed { idx, item -> idx to item }
+                            val mathBullets = indexedBullets.filter { (_, item) -> isMathFamilySubject(item.subject) }
+                            val nonMathBullets = indexedBullets.filterNot { (_, item) -> isMathFamilySubject(item.subject) }
+
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                bulletList.forEachIndexed { index, item ->
+                                if (mathBullets.isNotEmpty()) {
+                                    val totalMathTests = mathBullets
+                                        .filter { (_, b) -> b.studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE }
+                                        .sumOf { (_, b) -> b.testCount.coerceAtLeast(1) }
+                                    val subLabels = mathBullets
+                                        .map { (_, b) -> TranslationHelper.localizeSubject(b.subject, lang) }
+                                        .distinct()
+                                        .joinToString(" + ")
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { isMathSummaryExpanded = !isMathSummaryExpanded }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                .testTag("agenda_math_group_toggle"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = TranslationHelper.getTranslation("agenda_math_group_title", lang),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                val countText = String.format(
+                                                    Locale.US,
+                                                    TranslationHelper.getTranslation("agenda_math_summary_fmt", lang),
+                                                    mathBullets.size,
+                                                    totalMathTests
+                                                )
+                                                Text(
+                                                    text = if (subLabels.isNotBlank()) "$countText • $subLabels" else countText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = if (isMathSummaryExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                                contentDescription = TranslationHelper.getTranslation("agenda_math_group_title", lang),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = isMathSummaryExpanded,
+                                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                mathBullets.forEach { (origIdx, item) ->
+                                                    AgendaBulletRow(
+                                                        item = item,
+                                                        lang = lang,
+                                                        onEdit = {
+                                                            val safeIdx = bulletList.indexOf(item).let { if (it >= 0) it else origIdx }
+                                                            editingBulletCtx = EditingBulletContext(selectedDateStr, safeIdx, item)
+                                                        },
+                                                        onDelete = {
+                                                            val safeIdx = bulletList.indexOf(item)
+                                                            if (safeIdx >= 0) {
+                                                                bulletList.removeAt(safeIdx)
+                                                                persistBulletsNow(isBulletAdd = false)
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                nonMathBullets.forEach { (origIdx, item) ->
                                     AgendaBulletRow(
                                         item = item,
                                         lang = lang,
                                         onEdit = {
-                                            editingBulletCtx = EditingBulletContext(selectedDateStr, index, item)
+                                            val safeIdx = bulletList.indexOf(item).let { if (it >= 0) it else origIdx }
+                                            editingBulletCtx = EditingBulletContext(selectedDateStr, safeIdx, item)
                                         },
                                         onDelete = {
-                                            bulletList.removeAt(index)
-                                            persistBulletsNow(isBulletAdd = false)
+                                            val safeIdx = bulletList.indexOf(item)
+                                            if (safeIdx >= 0) {
+                                                bulletList.removeAt(safeIdx)
+                                                persistBulletsNow(isBulletAdd = false)
+                                            }
                                         }
                                     )
                                 }
@@ -2240,3 +2515,21 @@ private fun EditDayMetadataDialog(
         }
     }
 }
+
+private fun isMathFamilySubject(rawSubject: String): Boolean {
+    val s = rawSubject.trim().lowercase(Locale.US)
+    return s == "matematik" ||
+        s == "problem" ||
+        s == "geometri" ||
+        s == "math" ||
+        s == "mathematics" ||
+        s == "word problems" ||
+        s == "geometry" ||
+        s == "lgs matematik" ||
+        s == "lgs problem" ||
+        s == "lgs geometri" ||
+        s == "kpss matematik" ||
+        s == "kpss problem" ||
+        s == "kpss geometri"
+}
+

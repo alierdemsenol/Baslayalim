@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example
 
 import android.content.Intent
@@ -48,11 +66,13 @@ class MainActivity : ComponentActivity() {
             val themeMode by studyViewModel.themeMode.collectAsStateWithLifecycle()
             val accentColorHex by studyViewModel.accentColorHex.collectAsStateWithLifecycle()
             val isPitchBlackDarkEnabled by studyViewModel.isPitchBlackDarkEnabled.collectAsStateWithLifecycle()
+            val isBatterySaverEnabled by studyViewModel.isBatterySaverEnabled.collectAsStateWithLifecycle()
 
             YKSOdakTheme(
                 themeMode = themeMode,
                 accentColorHex = accentColorHex,
-                pitchBlackDark = isPitchBlackDarkEnabled
+                pitchBlackDark = isPitchBlackDarkEnabled,
+                animationsEnabled = !isBatterySaverEnabled
             ) {
                 YKSAppShell(
                     viewModel = studyViewModel,
@@ -85,6 +105,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         studyViewModel.syncSystemLanguage()
+        studyViewModel.refreshBatterySaverState()
         studyViewModel.refreshExamCountdowns()
         ActiveTimerManager.checkAndHandleExpirations(this)
         ExamWidgetUpdater.updateAllWidgets(this)

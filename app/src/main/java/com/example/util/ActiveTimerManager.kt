@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.util
 
 import android.content.Context
@@ -34,8 +52,8 @@ data class PersistentStopwatchState(
     val isRunning: Boolean = false,
     val startEpochMs: Long = 0L,
     val accumulatedMs: Long = 0L,
-    val subject: String = "Matematik",
-    val examStage: String = "TYT",
+    val subject: String = "",
+    val examStage: String = "",
     val laps: List<PersistentStopwatchLap> = emptyList()
 ) {
     fun currentElapsedMillis(now: Long = System.currentTimeMillis()): Long {
@@ -54,10 +72,10 @@ data class PersistentCustomTimerState(
     val remainingSec: Int = 45 * 60,
     val totalSec: Int = 45 * 60,
     val durationMinutes: Int = 45,
-    val subject: String = "Matematik",
-    val examStage: String = "TYT",
+    val subject: String = "",
+    val examStage: String = "",
     val isDenemeMode: Boolean = false,
-    val denemeType: String = "TYT Deneme Sınavı (165 dk)"
+    val denemeType: String = ""
 ) {
     fun currentRemainingSeconds(now: Long = System.currentTimeMillis()): Int {
         return if (isRunning && endEpochMs > 0L) {
@@ -73,8 +91,8 @@ data class PersistentPomodoroState(
     val endEpochMs: Long = 0L,
     val remainingSec: Int = 25 * 60,
     val totalSec: Int = 25 * 60,
-    val subject: String = "Matematik",
-    val examStage: String = "TYT",
+    val subject: String = "",
+    val examStage: String = "",
     val workMinutes: Int = 25,
     val breakMinutes: Int = 5,
     val longBreakMinutes: Int = 45,
@@ -145,13 +163,6 @@ object ActiveTimerManager {
 
     private fun loadFromPrefs(context: Context): ActiveTimerSnapshot {
         val p = prefs(context)
-        val userPrefs = UserPreferences(context)
-        val defaultSubject = when (userPrefs.examTarget) {
-            "LGS" -> "LGS Türkçe"
-            "KPSS" -> "KPSS Türkçe"
-            else -> "TYT Türkçe"
-        }
-        val defaultStage = if (userPrefs.examTarget == "YKS") "TYT" else ""
 
         val swLaps = decodeLaps(p.getString("sw_laps_json", "[]") ?: "[]")
         val rawSwActive = p.getBoolean("sw_active", false)
@@ -163,31 +174,35 @@ object ActiveTimerManager {
             isRunning = rawSwRunning,
             startEpochMs = rawSwStart,
             accumulatedMs = rawSwAcc,
-            subject = p.getString("sw_subject", defaultSubject) ?: defaultSubject,
-            examStage = p.getString("sw_exam_stage", defaultStage) ?: defaultStage,
+            subject = if (rawSwActive || rawSwRunning) (p.getString("sw_subject", "") ?: "") else "",
+            examStage = if (rawSwActive || rawSwRunning) (p.getString("sw_exam_stage", "") ?: "") else "",
             laps = if (rawSwActive || rawSwRunning) swLaps else emptyList()
         )
 
+        val tmRunning = p.getBoolean("tm_running", false)
+        val tmPaused = p.getBoolean("tm_paused", false)
         val tm = PersistentCustomTimerState(
-            isRunning = p.getBoolean("tm_running", false),
-            isPaused = p.getBoolean("tm_paused", false),
+            isRunning = tmRunning,
+            isPaused = tmPaused,
             endEpochMs = p.getLong("tm_end_epoch_ms", 0L),
             remainingSec = p.getInt("tm_remaining_sec", 45 * 60),
             totalSec = p.getInt("tm_total_sec", 45 * 60),
             durationMinutes = p.getInt("tm_duration_min", 45),
-            subject = p.getString("tm_subject", defaultSubject) ?: defaultSubject,
-            examStage = p.getString("tm_exam_stage", defaultStage) ?: defaultStage,
-            isDenemeMode = p.getBoolean("tm_is_deneme", false),
-            denemeType = p.getString("tm_deneme_type", "TYT Deneme Sınavı (165 dk)") ?: "TYT Deneme Sınavı (165 dk)"
+            subject = if (tmRunning || tmPaused) (p.getString("tm_subject", "") ?: "") else "",
+            examStage = if (tmRunning || tmPaused) (p.getString("tm_exam_stage", "") ?: "") else "",
+            isDenemeMode = (tmRunning || tmPaused) && p.getBoolean("tm_is_deneme", false),
+            denemeType = if (tmRunning || tmPaused) (p.getString("tm_deneme_type", "") ?: "") else ""
         )
 
+        val pmState = p.getString("pm_state", "IDLE") ?: "IDLE"
+        val pmActive = pmState != "IDLE"
         val pm = PersistentPomodoroState(
-            stateName = p.getString("pm_state", "IDLE") ?: "IDLE",
+            stateName = pmState,
             endEpochMs = p.getLong("pm_end_epoch_ms", 0L),
             remainingSec = p.getInt("pm_remaining_sec", 25 * 60),
             totalSec = p.getInt("pm_total_sec", 25 * 60),
-            subject = p.getString("pm_subject", defaultSubject) ?: defaultSubject,
-            examStage = p.getString("pm_exam_stage", defaultStage) ?: defaultStage,
+            subject = if (pmActive) (p.getString("pm_subject", "") ?: "") else "",
+            examStage = if (pmActive) (p.getString("pm_exam_stage", "") ?: "") else "",
             workMinutes = p.getInt("pm_work_min", 25),
             breakMinutes = p.getInt("pm_break_min", 5),
             longBreakMinutes = p.getInt("pm_long_break_min", 45),
@@ -343,6 +358,8 @@ object ActiveTimerManager {
                     isRunning = false,
                     startEpochMs = 0L,
                     accumulatedMs = 0L,
+                    subject = "",
+                    examStage = "",
                     laps = emptyList()
                 )
             )
@@ -419,15 +436,21 @@ object ActiveTimerManager {
 
     fun resetCustomTimer(context: Context) {
         val snap = updateSnapshot(context) { cur ->
-            val totalSec = cur.customTimer.durationMinutes * 60
+            val defaultMin = 45
+            val totalSec = defaultMin * 60
             cur.copy(
                 activeNotificationMode = fallbackNotificationMode(cur, "TIMER"),
                 customTimer = cur.customTimer.copy(
                     isRunning = false,
                     isPaused = false,
                     endEpochMs = 0L,
+                    durationMinutes = defaultMin,
                     totalSec = totalSec,
-                    remainingSec = totalSec
+                    remainingSec = totalSec,
+                    subject = "",
+                    examStage = "",
+                    isDenemeMode = false,
+                    denemeType = ""
                 )
             )
         }
@@ -613,6 +636,8 @@ object ActiveTimerManager {
                     endEpochMs = 0L,
                     remainingSec = workSec,
                     totalSec = workSec,
+                    subject = "",
+                    examStage = "",
                     completedBlocks = 0,
                     baseSessionWorkSeconds = 0L,
                     emergencyCount = 0,
@@ -701,7 +726,8 @@ object ActiveTimerManager {
                 }
             }
             AppActionLogger.logAction(context, "TIMER", "completed dur=${durationSec}s")
-            val totalSec = tm.durationMinutes * 60
+            val defaultMin = 45
+            val totalSec = defaultMin * 60
             val next = updateSnapshot(context) { s ->
                 s.copy(
                     activeNotificationMode = fallbackNotificationMode(s, "TIMER"),
@@ -709,8 +735,13 @@ object ActiveTimerManager {
                         isRunning = false,
                         isPaused = false,
                         endEpochMs = 0L,
+                        durationMinutes = defaultMin,
                         totalSec = totalSec,
-                        remainingSec = totalSec
+                        remainingSec = totalSec,
+                        subject = "",
+                        examStage = "",
+                        isDenemeMode = false,
+                        denemeType = ""
                     )
                 )
             }
@@ -802,6 +833,8 @@ object ActiveTimerManager {
                             endEpochMs = 0L,
                             totalSec = workSec,
                             remainingSec = workSec,
+                            subject = "",
+                            examStage = "",
                             completedBlocks = 0,
                             baseSessionWorkSeconds = 0L,
                             emergencyCount = 0,
@@ -860,7 +893,11 @@ object ActiveTimerManager {
                 val sw = snap.stopwatch
                 if (!sw.active && !sw.isRunning) return null
                 val secs = (sw.currentElapsedMillis(now) / 1000L).toInt()
-                val locSubj = TranslationHelper.localizeSubject(sw.subject, lang)
+                val locSubj = if (sw.subject.isNotBlank()) {
+                    TranslationHelper.localizeSubject(sw.subject, lang)
+                } else {
+                    TranslationHelper.getTranslation("widget_no_subject", lang)
+                }
                 val title = if (sw.isRunning) {
                     TranslationHelper.getTranslation("notif_sw_running", lang)
                 } else {

@@ -1,6 +1,30 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.database.AppDatabase
@@ -9,9 +33,12 @@ import com.example.data.model.CustomTimer
 import com.example.data.model.DailyNote
 import com.example.data.model.DiscoveredPeer
 import com.example.data.model.ParentStudentSnapshot
+import com.example.data.model.PeriodReportType
+import com.example.data.model.PeriodicReportSummary
 import com.example.data.model.SavedBookEntry
 import com.example.data.model.SavedBookHelper
 import com.example.data.model.SavedPeerDevice
+import com.example.data.model.StudyReportEvaluator
 import com.example.data.model.StudySession
 import com.example.data.model.StudyStatsCalculator
 import com.example.data.preferences.UserPreferences
@@ -81,12 +108,17 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: StudyRepository
     private val prefs = UserPreferences(application)
+    private val powerManager = application.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private var batterySaverReceiver: BroadcastReceiver? = null
+    private val _isBatterySaverEnabled = MutableStateFlow(powerManager?.isPowerSaveMode == true)
+    val isBatterySaverEnabled: StateFlow<Boolean> = _isBatterySaverEnabled.asStateFlow()
 
     init {
         AppActionLogger.installCrashHandler(application)
         val db = AppDatabase.getDatabase(application)
         repository = StudyRepository(db.studySessionDao(), db.customTimerDao(), db.dailyNoteDao())
         ActiveTimerManager.ensureInitialized(application)
+        registerBatterySaverObserver(application)
     }
 
     private fun t(key: String): String = TranslationHelper.getTranslation(key, _userLanguage.value)
@@ -179,6 +211,32 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private val _openStopwatchSaveDialogTrigger = MutableStateFlow(0)
     val openStopwatchSaveDialogTrigger: StateFlow<Int> = _openStopwatchSaveDialogTrigger.asStateFlow()
 
+    private val _lastReportedWeekKey = MutableStateFlow(prefs.lastReportedWeekKey)
+    private val _lastReportedMonthKey = MutableStateFlow(prefs.lastReportedMonthKey)
+
+    private fun registerBatterySaverObserver(app: Application) {
+        _isBatterySaverEnabled.value = powerManager?.isPowerSaveMode == true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                refreshBatterySaverState()
+            }
+        }
+        batterySaverReceiver = receiver
+        try {
+            ContextCompat.registerReceiver(
+                app,
+                receiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshBatterySaverState() {
+        _isBatterySaverEnabled.value = powerManager?.isPowerSaveMode == true
+    }
+
     private val _parentSnapshot = MutableStateFlow<ParentStudentSnapshot?>(
         prefs.parentSyncedPayloadJson.takeIf { it.isNotBlank() }?.let { BackupHelper.parseParentStudentSnapshot(it) }
     )
@@ -234,9 +292,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateAccentColorHex(hex: String) {
-        prefs.appAccentColorHex = hex
-        _accentColorHex.value = hex
-        AppActionLogger.logAction(getApplication(), "SETTINGS", "accent_changed")
+        val unified = UserPreferences.UNIFIED_PINK_HEX
+        prefs.appAccentColorHex = unified
+        _accentColorHex.value = unified
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "accent_locked_pink")
         ExamWidgetUpdater.updateAllWidgets(getApplication())
     }
 
@@ -270,6 +329,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _selectedDashboardExamTitle.value = prefs.selectedDashboardExamTitle
         _selectedTimerHubTab.value = prefs.selectedTimerHubTab
         _selectedMainTab.value = prefs.selectedMainTab
+        _lastReportedWeekKey.value = prefs.lastReportedWeekKey
+        _lastReportedMonthKey.value = prefs.lastReportedMonthKey
         _todayQuote.value = MotivationalQuotes.getQuoteForUsageDay(prefs.usageDaysCount, lang)
         refreshParentSnapshotFromPrefs()
         normalizeStagesAndSubjectsForProfile(prefs.userTrack, prefs.examTarget, prefs.ydtLanguage)
@@ -372,6 +433,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTimerHubTab.value = 0
         _selectedMainTab.value = 0
         _focusLockedTarget.value = null
+        _lastReportedWeekKey.value = ""
+        _lastReportedMonthKey.value = ""
         _userLanguage.value = UserPreferences.resolveSystemLanguage()
         normalizeStagesAndSubjectsForProfile("Sayısal", "YKS", "İngilizce", forceDefaultSubject = true)
         refreshExamCountdowns()
@@ -616,6 +679,13 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopLanDiscovery()
+        batterySaverReceiver?.let { receiver ->
+            try {
+                getApplication<Application>().unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
+        batterySaverReceiver = null
     }
 
     fun normalizeStageForTrack(
@@ -625,13 +695,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         allowMixed: Boolean = false
     ): String {
         if (target != "YKS") return ""
-        if (allowMixed && stage.equals("KARISIK", ignoreCase = true)) return "KARISIK"
+        val trimmed = stage.trim()
+        if (trimmed.isEmpty()) return ""
+        if (allowMixed && trimmed.equals("KARISIK", ignoreCase = true)) return "KARISIK"
         val isDil = track.trim().equals("Dil", ignoreCase = true)
         return when {
-            stage.equals("TYT", ignoreCase = true) -> "TYT"
-            stage.equals("YDT", ignoreCase = true) -> if (isDil) "YDT" else "AYT"
-            stage.equals("AYT", ignoreCase = true) -> if (isDil) "YDT" else "AYT"
-            else -> "TYT"
+            trimmed.equals("TYT", ignoreCase = true) -> "TYT"
+            trimmed.equals("YDT", ignoreCase = true) -> if (isDil) "YDT" else "AYT"
+            trimmed.equals("AYT", ignoreCase = true) -> if (isDil) "YDT" else "AYT"
+            else -> ""
         }
     }
 
@@ -641,37 +713,45 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         ydtLang: String,
         forceDefaultSubject: Boolean = false
     ) {
-        val pomoStage = normalizeStageForTrack(_pomoExamStage.value, track, target, allowMixed = true)
-        val timerStage = normalizeStageForTrack(_timerExamStage.value, track, target, allowMixed = false)
-        val swStage = normalizeStageForTrack(_stopwatchExamStage.value, track, target, allowMixed = true)
+        val pomoStage = if (forceDefaultSubject) "" else normalizeStageForTrack(_pomoExamStage.value, track, target, allowMixed = true)
+        val timerStage = if (forceDefaultSubject) "" else normalizeStageForTrack(_timerExamStage.value, track, target, allowMixed = false)
+        val swStage = if (forceDefaultSubject) "" else normalizeStageForTrack(_stopwatchExamStage.value, track, target, allowMixed = true)
 
         _pomoExamStage.value = pomoStage
         _timerExamStage.value = timerStage
         _stopwatchExamStage.value = swStage
 
-        val pomoValid = getPomodoroSubjects(track, target, pomoStage, ydtLang)
+        val pomoValid = getPomodoroSubjects(track, target, pomoStage.ifBlank { "TYT" }, ydtLang)
         if (pomoStage == "KARISIK") {
             _selectedSubject.value = "Karışık"
-        } else if (forceDefaultSubject || _selectedSubject.value !in pomoValid) {
-            _selectedSubject.value = pomoValid.firstOrNull() ?: "TYT Türkçe"
+        } else if (forceDefaultSubject || (target == "YKS" && pomoStage.isBlank()) || _selectedSubject.value !in pomoValid) {
+            _selectedSubject.value = ""
         }
 
-        val timerValid = getSubjectsForTrackAndStage(track, target, timerStage, ydtLang)
-        if (forceDefaultSubject || _branchMockSubject.value !in timerValid) {
-            _branchMockSubject.value = timerValid.firstOrNull() ?: "TYT Türkçe"
+        val timerValid = getSubjectsForTrackAndStage(track, target, timerStage.ifBlank { "TYT" }, ydtLang)
+        if (forceDefaultSubject || (target == "YKS" && timerStage.isBlank()) || _branchMockSubject.value !in timerValid) {
+            _branchMockSubject.value = ""
         }
-        if (forceDefaultSubject) {
+        if (forceDefaultSubject || (target == "YKS" && timerStage.isBlank())) {
             _isDenemeMode.value = false
-            _timerSubject.value = timerValid.firstOrNull() ?: "TYT Türkçe"
-        } else if (_timerSubject.value != "Branş Denemesi" && _timerSubject.value !in timerValid) {
-            _timerSubject.value = timerValid.firstOrNull() ?: "TYT Türkçe"
+            _isFullDenemeMode.value = false
+            _denemeType.value = ""
+            _timerSubject.value = ""
+        } else if (
+            _timerSubject.value != "Branş Denemesi" &&
+            _timerSubject.value != "TYT Denemesi" &&
+            _timerSubject.value != "AYT Denemesi" &&
+            _timerSubject.value != "YDT Denemesi" &&
+            _timerSubject.value !in timerValid
+        ) {
+            _timerSubject.value = ""
         }
 
-        val swValid = getSubjectsForTrackAndStage(track, target, swStage, ydtLang)
+        val swValid = getSubjectsForTrackAndStage(track, target, swStage.ifBlank { "TYT" }, ydtLang)
         if (swStage == "KARISIK") {
             _stopwatchSubject.value = "Karışık"
-        } else if (forceDefaultSubject || _stopwatchSubject.value !in swValid) {
-            _stopwatchSubject.value = swValid.firstOrNull() ?: "TYT Türkçe"
+        } else if (forceDefaultSubject || (target == "YKS" && swStage.isBlank()) || _stopwatchSubject.value !in swValid) {
+            _stopwatchSubject.value = ""
         }
     }
 
@@ -906,10 +986,25 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         // Custom Timer sync
         val tm = snap.customTimer
         val tmNormStage = normalizeStageForTrack(tm.examStage)
-        _timerSubject.value = if (tm.subject == "Deneme Sınavı") "Branş Denemesi" else tm.subject
+        val isFullDeneme = tm.isDenemeMode && (
+            tm.denemeType == "TYT Denemesi" ||
+                tm.denemeType == "AYT Denemesi" ||
+                tm.denemeType == "YDT Denemesi"
+            )
+        _timerSubject.value = when {
+            isFullDeneme -> tm.denemeType
+            tm.subject == "Deneme Sınavı" -> "Branş Denemesi"
+            else -> tm.subject
+        }
         _timerExamStage.value = tmNormStage
         _isDenemeMode.value = tm.isDenemeMode
+        _isFullDenemeMode.value = isFullDeneme
         _denemeType.value = tm.denemeType
+        if (tm.subject == "Branş Denemesi" && tm.denemeType.contains("Branş Denemesi - ")) {
+            _branchMockSubject.value = tm.denemeType.substringAfter("Branş Denemesi - ").trim()
+        } else if (!tm.isDenemeMode || isFullDeneme) {
+            _branchMockSubject.value = ""
+        }
         _timerDurationMinutes.value = tm.durationMinutes
         _timerTotalSeconds.value = tm.totalSec
         _timerRemainingSeconds.value = tm.currentRemainingSeconds(now)
@@ -1053,10 +1148,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // 3. POMODORO TIMER LOGIC
     // ==========================================
-    private val _selectedSubject = MutableStateFlow(getSubjectsForTrack(prefs.userTrack, prefs.examTarget).firstOrNull() ?: "TYT Türkçe")
+    private val _selectedSubject = MutableStateFlow("")
     val selectedSubject: StateFlow<String> = _selectedSubject.asStateFlow()
 
-    private val _pomoExamStage = MutableStateFlow(if (prefs.examTarget == "YKS") "TYT" else "")
+    private val _pomoExamStage = MutableStateFlow("")
     val pomoExamStage: StateFlow<String> = _pomoExamStage.asStateFlow()
 
     private val _workDurationMinutes = MutableStateFlow(25)
@@ -1092,9 +1187,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _pomoExamStage.value = norm
         val nextSubject = if (norm == "KARISIK") {
             "Karışık"
+        } else if (norm.isBlank() && _examTarget.value == "YKS") {
+            ""
         } else {
             val valid = getPomodoroSubjects(_userTrack.value, _examTarget.value, norm)
-            if (_selectedSubject.value in valid) _selectedSubject.value else (valid.firstOrNull() ?: _selectedSubject.value)
+            if (_selectedSubject.value in valid) _selectedSubject.value else ""
         }
         _selectedSubject.value = nextSubject
         ActiveTimerManager.updatePomodoroConfig(getApplication(), subject = nextSubject, examStage = norm)
@@ -1237,19 +1334,22 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // 3.5 SAYAÇ (ONE-TIME TIMER & BRANŞ DENEMESİ) LOGIC
     // ==========================================
-    private val _timerSubject = MutableStateFlow(getSubjectsForTrackAndStage(prefs.userTrack, prefs.examTarget, if (prefs.examTarget == "YKS") "TYT" else "", prefs.ydtLanguage).firstOrNull() ?: "TYT Türkçe")
+    private val _timerSubject = MutableStateFlow("")
     val timerSubject: StateFlow<String> = _timerSubject.asStateFlow()
 
-    private val _timerExamStage = MutableStateFlow(if (prefs.examTarget == "YKS") "TYT" else "")
+    private val _timerExamStage = MutableStateFlow("")
     val timerExamStage: StateFlow<String> = _timerExamStage.asStateFlow()
 
-    private val _branchMockSubject = MutableStateFlow(getSubjectsForTrackAndStage(prefs.userTrack, prefs.examTarget, if (prefs.examTarget == "YKS") "TYT" else "", prefs.ydtLanguage).firstOrNull() ?: "TYT Türkçe")
+    private val _branchMockSubject = MutableStateFlow("")
     val branchMockSubject: StateFlow<String> = _branchMockSubject.asStateFlow()
 
     private val _isDenemeMode = MutableStateFlow(false)
     val isDenemeMode: StateFlow<Boolean> = _isDenemeMode.asStateFlow()
 
-    private val _denemeType = MutableStateFlow("TYT Branş Denemesi - TYT Türkçe")
+    private val _isFullDenemeMode = MutableStateFlow(false)
+    val isFullDenemeMode: StateFlow<Boolean> = _isFullDenemeMode.asStateFlow()
+
+    private val _denemeType = MutableStateFlow("")
     val denemeType: StateFlow<String> = _denemeType.asStateFlow()
 
     private val _timerDurationMinutes = MutableStateFlow(45)
@@ -1270,6 +1370,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private var customCountdownJob: Job? = null
 
     private fun buildBranchDenemeLabel(stage: String, branchSubj: String): String {
+        if (branchSubj.isBlank()) return ""
         return if (_examTarget.value == "YKS" && stage.isNotBlank()) {
             "$stage Branş Denemesi - $branchSubj"
         } else {
@@ -1277,18 +1378,54 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectFullDenemeMode(kind: String) {
+        if (_timerIsRunning.value) return
+        val stage = normalizeStageForTrack(kind)
+        val isTyt = stage == "TYT" || kind.equals("TYT", ignoreCase = true)
+        val isYdt = stage == "YDT" || kind.equals("YDT", ignoreCase = true)
+        val label = when {
+            isTyt -> "TYT Denemesi"
+            isYdt -> "YDT Denemesi"
+            else -> "AYT Denemesi"
+        }
+        val fixedMinutes = when {
+            isTyt -> 165
+            isYdt -> 120
+            else -> 180
+        }
+        val effectiveStage = if (isTyt) "TYT" else stage.ifBlank { "AYT" }
+        _timerSubject.value = label
+        _timerExamStage.value = effectiveStage
+        _branchMockSubject.value = ""
+        _isDenemeMode.value = true
+        _isFullDenemeMode.value = true
+        _denemeType.value = label
+        _timerDurationMinutes.value = fixedMinutes
+        _timerTotalSeconds.value = fixedMinutes * 60
+        _timerRemainingSeconds.value = fixedMinutes * 60
+        ActiveTimerManager.updateCustomTimerConfig(
+            context = getApplication(),
+            subject = label,
+            isDenemeMode = true,
+            denemeType = label,
+            durationMinutes = fixedMinutes,
+            examStage = effectiveStage
+        )
+    }
+
     fun selectTimerSubject(subject: String) {
         _timerSubject.value = subject
+        _isFullDenemeMode.value = false
         if (subject == "Branş Denemesi" || subject == "Deneme Sınavı") {
             _timerSubject.value = "Branş Denemesi"
             _isDenemeMode.value = true
             val stage = normalizeStageForTrack(_timerExamStage.value)
             _timerExamStage.value = stage
-            val validBranchSubjects = getSubjectsForTrackAndStage(_userTrack.value, _examTarget.value, stage)
+            val validBranchSubjects = getSubjectsForTrackAndStage(_userTrack.value, _examTarget.value, stage.ifBlank { "TYT" })
             val chosenBranch = if (_branchMockSubject.value in validBranchSubjects) {
                 _branchMockSubject.value
             } else {
-                validBranchSubjects.firstOrNull() ?: "TYT Türkçe"
+                ""
             }
             _branchMockSubject.value = chosenBranch
             val clampedMinutes = _timerDurationMinutes.value.coerceIn(5, 90)
@@ -1311,12 +1448,17 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             )
         } else {
             _isDenemeMode.value = false
+            _branchMockSubject.value = ""
+            _denemeType.value = ""
             setCustomTimerDuration(_timerDurationMinutes.value)
         }
     }
 
     fun selectBranchMockSubject(branchSubject: String) {
+        _timerSubject.value = "Branş Denemesi"
+        _isDenemeMode.value = true
         _branchMockSubject.value = branchSubject
+        _isFullDenemeMode.value = false
         val stage = normalizeStageForTrack(_timerExamStage.value)
         _timerExamStage.value = stage
         val clampedMinutes = _timerDurationMinutes.value.coerceIn(5, 90)
@@ -1335,29 +1477,32 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTimerExamStage(stage: String) {
         val norm = normalizeStageForTrack(stage)
         _timerExamStage.value = norm
-        val valid = getSubjectsForTrackAndStage(_userTrack.value, _examTarget.value, norm)
-        val nextBranch = if (_branchMockSubject.value in valid) _branchMockSubject.value else (valid.firstOrNull() ?: _branchMockSubject.value)
-        _branchMockSubject.value = nextBranch
+        val valid = getSubjectsForTrackAndStage(_userTrack.value, _examTarget.value, norm.ifBlank { "TYT" })
+        _branchMockSubject.value = ""
+        _isFullDenemeMode.value = false
         if (_isDenemeMode.value || _timerSubject.value == "Branş Denemesi") {
+            _isDenemeMode.value = true
+            _timerSubject.value = "Branş Denemesi"
+            _denemeType.value = ""
             val clampedMinutes = _timerDurationMinutes.value.coerceIn(5, 90)
-            val label = buildBranchDenemeLabel(norm, nextBranch)
-            _denemeType.value = label
             ActiveTimerManager.updateCustomTimerConfig(
                 context = getApplication(),
                 subject = "Branş Denemesi",
                 isDenemeMode = true,
-                denemeType = label,
+                denemeType = "",
                 durationMinutes = clampedMinutes,
                 examStage = norm
             )
         } else {
-            val nextSubj = if (_timerSubject.value in valid) _timerSubject.value else (valid.firstOrNull() ?: _timerSubject.value)
+            val nextSubj = if (_timerSubject.value in valid) _timerSubject.value else ""
             _timerSubject.value = nextSubj
+            _isDenemeMode.value = false
+            _denemeType.value = ""
             ActiveTimerManager.updateCustomTimerConfig(
                 context = getApplication(),
                 subject = nextSubj,
                 isDenemeMode = false,
-                denemeType = _denemeType.value,
+                denemeType = "",
                 durationMinutes = _timerDurationMinutes.value,
                 examStage = norm
             )
@@ -1365,6 +1510,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectDenemeType(typeStr: String) {
+        _isFullDenemeMode.value = false
         _denemeType.value = typeStr
         val clampedMinutes = _timerDurationMinutes.value.coerceIn(5, 90)
         if (_timerDurationMinutes.value != clampedMinutes) {
@@ -1385,7 +1531,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setCustomTimerDuration(minutes: Int) {
-        if (!_timerIsRunning.value) {
+        if (!_timerIsRunning.value && !_isFullDenemeMode.value) {
             val maxMin = if (_isDenemeMode.value) 90 else 240
             val clamped = minutes.coerceIn(5, maxMin)
             _timerDurationMinutes.value = clamped
@@ -1456,10 +1602,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // 4. KRONOMETRE (STOPWATCH) LOGIC
     // ==========================================
-    private val _stopwatchSubject = MutableStateFlow(getSubjectsForTrack(prefs.userTrack, prefs.examTarget).firstOrNull() ?: "TYT Türkçe")
+    private val _stopwatchSubject = MutableStateFlow("")
     val stopwatchSubject: StateFlow<String> = _stopwatchSubject.asStateFlow()
 
-    private val _stopwatchExamStage = MutableStateFlow(if (prefs.examTarget == "YKS") "TYT" else "")
+    private val _stopwatchExamStage = MutableStateFlow("")
     val stopwatchExamStage: StateFlow<String> = _stopwatchExamStage.asStateFlow()
 
     private val _stopwatchIsRunning = MutableStateFlow(false)
@@ -1483,9 +1629,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _stopwatchExamStage.value = norm
         val nextSubject = if (norm == "KARISIK") {
             "Karışık"
+        } else if (norm.isBlank() && _examTarget.value == "YKS") {
+            ""
         } else {
             val valid = getSubjectsForTrackAndStage(_userTrack.value, _examTarget.value, norm)
-            if (_stopwatchSubject.value in valid) _stopwatchSubject.value else (valid.firstOrNull() ?: _stopwatchSubject.value)
+            if (_stopwatchSubject.value in valid) _stopwatchSubject.value else ""
         }
         _stopwatchSubject.value = nextSubject
         ActiveTimerManager.setStopwatchSubject(getApplication(), nextSubject)
@@ -1530,12 +1678,17 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAndSaveStopwatch(
         examStageOverride: String? = null,
-        subjectOverride: String? = null
+        subjectOverride: String? = null,
+        sourceBookOverride: String = ""
     ) {
         val snap = ActiveTimerManager.ensureInitialized(getApplication())
         val durationSec = snap.stopwatch.currentElapsedMillis() / 1000L
         val subj = subjectOverride?.takeIf { it.isNotBlank() } ?: snap.stopwatch.subject
         val stage = examStageOverride ?: snap.stopwatch.examStage
+        val cleanBook = sourceBookOverride.trim()
+        if (cleanBook.isNotEmpty() && subj.isNotBlank()) {
+            rememberSourceBook(cleanBook, stage, subj)
+        }
         stopwatchJob?.cancel()
         stopwatchJob = null
         _stopwatchIsRunning.value = false
@@ -1566,9 +1719,18 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAndSaveStopwatchSegments(
         segments: List<Pair<String, Long>>,
-        examStageOverride: String
+        examStageOverride: String,
+        segmentBooks: List<String> = emptyList()
     ) {
-        val validSegments = segments.filter { it.second > 0L }
+        val validPairs = segments.mapIndexedNotNull { idx, pair ->
+            if (pair.second > 0L) Triple(pair.first, pair.second, segmentBooks.getOrNull(idx)?.trim().orEmpty())
+            else null
+        }
+        validPairs.forEach { (subj, _, book) ->
+            if (book.isNotEmpty() && subj.isNotBlank()) {
+                rememberSourceBook(book, examStageOverride, subj)
+            }
+        }
         stopwatchJob?.cancel()
         stopwatchJob = null
         _stopwatchIsRunning.value = false
@@ -1579,11 +1741,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         ActiveTimerManager.resetStopwatch(getApplication())
 
-        if (validSegments.isNotEmpty()) {
+        if (validPairs.isNotEmpty()) {
             viewModelScope.launch {
                 val baseTs = System.currentTimeMillis()
                 withContext(Dispatchers.IO) {
-                    validSegments.forEachIndexed { idx, (subj, durSec) ->
+                    validPairs.forEachIndexed { idx, (subj, durSec, _) ->
                         val session = StudySession(
                             subject = subj.ifBlank { "Karışık" },
                             durationSeconds = durSec,
@@ -1597,8 +1759,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
-                val totalDur = validSegments.sumOf { it.second }
-                AppActionLogger.logAction(getApplication(), "STOPWATCH", "saved_segments count=${validSegments.size} dur=${totalDur}s")
+                val totalDur = validPairs.sumOf { it.second }
+                AppActionLogger.logAction(getApplication(), "STOPWATCH", "saved_segments count=${validPairs.size} dur=${totalDur}s")
                 _toastEvent.value = t("toast_stopwatch_saved")
             }
         }
@@ -1641,6 +1803,47 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
+
+    val monthlyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes) { sessions, notes ->
+        StudyStatsCalculator.computeMonthly(
+            sessions = sessions,
+            notes = notes,
+            firstUsageTimestampMillis = prefs.firstUsageTimestamp
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
+
+    val pendingPeriodicReport: StateFlow<PeriodicReportSummary?> = combine(
+        allSessions,
+        allNotes,
+        _isOnboarded,
+        _userRole,
+        combine(_lastReportedWeekKey, _lastReportedMonthKey) { w, m -> w to m }
+    ) { sessions, notes, onboarded, role, keys ->
+        if (!onboarded || role != UserPreferences.ROLE_STUDENT) {
+            null
+        } else {
+            StudyReportEvaluator.evaluatePendingReport(
+                sessions = sessions,
+                notes = notes,
+                lastReportedWeekKey = keys.first,
+                lastReportedMonthKey = keys.second
+            )
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun dismissPeriodicReport(report: PeriodicReportSummary) {
+        if (report.periodType == PeriodReportType.WEEKLY) {
+            prefs.lastReportedWeekKey = report.periodKey
+            _lastReportedWeekKey.value = report.periodKey
+        } else {
+            prefs.lastReportedMonthKey = report.periodKey
+            _lastReportedMonthKey.value = report.periodKey
+        }
+    }
 
     init {
         refreshExamCountdowns()
@@ -1842,6 +2045,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             _selectedTimerHubTab.value = 0
             _selectedMainTab.value = 0
             _focusLockedTarget.value = null
+            _lastReportedWeekKey.value = ""
+            _lastReportedMonthKey.value = ""
             refreshExamCountdowns()
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "DATA", "clear_all")

@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.theme
 
 import android.app.Activity
@@ -9,11 +27,16 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+
+val LocalAnimationsEnabled = staticCompositionLocalOf { true }
 
 private val LightColorScheme = lightColorScheme(
     primary = MinimalPrimary,
@@ -26,14 +49,20 @@ private val LightColorScheme = lightColorScheme(
     onSecondaryContainer = MinimalOnSecondaryContainer,
     tertiary = MinimalTertiary,
     onTertiary = MinimalOnTertiary,
+    tertiaryContainer = MinimalTertiaryContainer,
+    onTertiaryContainer = MinimalOnTertiaryContainer,
     background = MinimalBackground,
     onBackground = MinimalOnSurface,
     surface = MinimalSurface,
     onSurface = MinimalOnSurface,
     surfaceVariant = MinimalSurfaceVariant,
     onSurfaceVariant = MinimalOnSurfaceVariant,
+    outline = MinimalOutline,
+    outlineVariant = MinimalOutlineVariant,
     error = MinimalError,
-    onError = MinimalOnError
+    onError = MinimalOnError,
+    errorContainer = MinimalErrorContainer,
+    onErrorContainer = MinimalOnErrorContainer
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -41,12 +70,53 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = MinimalDarkOnPrimary,
     primaryContainer = MinimalDarkPrimaryContainer,
     onPrimaryContainer = MinimalDarkOnPrimaryContainer,
+    secondary = MinimalDarkSecondary,
+    onSecondary = MinimalDarkOnSecondary,
+    secondaryContainer = MinimalDarkSecondaryContainer,
+    onSecondaryContainer = MinimalDarkOnSecondaryContainer,
+    tertiary = MinimalDarkTertiary,
+    onTertiary = MinimalDarkOnTertiary,
+    tertiaryContainer = MinimalDarkTertiaryContainer,
+    onTertiaryContainer = MinimalDarkOnTertiaryContainer,
     background = MinimalDarkBackground,
     onBackground = MinimalDarkOnSurface,
     surface = MinimalDarkSurface,
     onSurface = MinimalDarkOnSurface,
     surfaceVariant = MinimalDarkSurfaceVariant,
-    onSurfaceVariant = MinimalDarkOnSurface
+    onSurfaceVariant = MinimalDarkOnSurfaceVariant,
+    outline = MinimalDarkOutline,
+    outlineVariant = MinimalDarkOutlineVariant,
+    error = Color(0xFFFF5252),
+    onError = Color.White,
+    errorContainer = Color(0xFF5C0E14),
+    onErrorContainer = Color(0xFFFFDAD6)
+)
+
+private val PitchBlackColorScheme = darkColorScheme(
+    primary = MinimalDarkPrimary,
+    onPrimary = MinimalDarkOnPrimary,
+    primaryContainer = MinimalPitchBlackPrimaryContainer,
+    onPrimaryContainer = MinimalDarkOnPrimaryContainer,
+    secondary = MinimalDarkSecondary,
+    onSecondary = MinimalDarkOnSecondary,
+    secondaryContainer = MinimalPitchBlackSecondaryContainer,
+    onSecondaryContainer = MinimalDarkOnSecondaryContainer,
+    tertiary = MinimalDarkTertiary,
+    onTertiary = MinimalDarkOnTertiary,
+    tertiaryContainer = MinimalPitchBlackTertiaryContainer,
+    onTertiaryContainer = MinimalDarkOnTertiaryContainer,
+    background = MinimalPitchBlackBackground,
+    onBackground = MinimalPitchBlackOnSurface,
+    surface = MinimalPitchBlackSurface,
+    onSurface = MinimalPitchBlackOnSurface,
+    surfaceVariant = MinimalPitchBlackSurfaceVariant,
+    onSurfaceVariant = MinimalPitchBlackOnSurfaceVariant,
+    outline = MinimalDarkOutline,
+    outlineVariant = MinimalPitchBlackOutlineVariant,
+    error = Color(0xFFFF5252),
+    onError = Color.White,
+    errorContainer = Color(0xFF4D080D),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
 @Composable
@@ -54,6 +124,7 @@ fun YKSOdakTheme(
     themeMode: String = "SYSTEM",
     accentColorHex: String = "#FF2D75",
     pitchBlackDark: Boolean = false,
+    animationsEnabled: Boolean = true,
     darkTheme: Boolean = when (themeMode) {
         "DARK" -> true
         "LIGHT" -> false
@@ -62,47 +133,12 @@ fun YKSOdakTheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = androidx.compose.runtime.remember(accentColorHex, darkTheme, dynamicColor, pitchBlackDark) {
-        val baseAccentColor = try {
-            androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(accentColorHex))
-        } catch (_: Exception) {
-            MinimalPrimary
-        }
-
+    val colorScheme = androidx.compose.runtime.remember(darkTheme, dynamicColor, pitchBlackDark, accentColorHex) {
         when {
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> null
-            darkTheme -> darkColorScheme(
-                primary = baseAccentColor,
-                onPrimary = androidx.compose.ui.graphics.Color.White,
-                primaryContainer = baseAccentColor.copy(alpha = 0.35f),
-                onPrimaryContainer = androidx.compose.ui.graphics.Color.White,
-                background = if (pitchBlackDark) androidx.compose.ui.graphics.Color.Black else MinimalDarkBackground,
-                onBackground = MinimalDarkOnSurface,
-                surface = if (pitchBlackDark) androidx.compose.ui.graphics.Color(0xFF080808) else MinimalDarkSurface,
-                onSurface = MinimalDarkOnSurface,
-                surfaceVariant = if (pitchBlackDark) androidx.compose.ui.graphics.Color(0xFF141414) else MinimalDarkSurfaceVariant,
-                onSurfaceVariant = MinimalDarkOnSurface
-            )
-            else -> lightColorScheme(
-                primary = baseAccentColor,
-                onPrimary = androidx.compose.ui.graphics.Color.White,
-                primaryContainer = baseAccentColor.copy(alpha = 0.18f),
-                onPrimaryContainer = baseAccentColor,
-                secondary = MinimalSecondary,
-                onSecondary = MinimalOnSecondary,
-                secondaryContainer = MinimalSecondaryContainer,
-                onSecondaryContainer = MinimalOnSecondaryContainer,
-                tertiary = MinimalTertiary,
-                onTertiary = MinimalOnTertiary,
-                background = MinimalBackground,
-                onBackground = MinimalOnSurface,
-                surface = MinimalSurface,
-                onSurface = MinimalOnSurface,
-                surfaceVariant = MinimalSurfaceVariant,
-                onSurfaceVariant = MinimalOnSurfaceVariant,
-                error = MinimalError,
-                onError = MinimalOnError
-            )
+            darkTheme && pitchBlackDark -> PitchBlackColorScheme
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
         }
     } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val context = LocalContext.current
@@ -112,26 +148,21 @@ fun YKSOdakTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.surface.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                window.statusBarColor = colorScheme.background.toArgb()
+                window.navigationBarColor = colorScheme.surface.toArgb()
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
-}
-
-@Composable
-fun MyApplicationTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    YKSOdakTheme(darkTheme = darkTheme, dynamicColor = dynamicColor, content = content)
+    CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

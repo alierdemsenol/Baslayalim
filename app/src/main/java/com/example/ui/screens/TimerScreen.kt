@@ -1,3 +1,21 @@
+/*
+ * Başlayalım
+ * Copyright (C) 2026 Ali Erdem Şenol
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
@@ -75,6 +93,7 @@ fun TimerScreen(viewModel: StudyViewModel) {
     val timerExamStage by viewModel.timerExamStage.collectAsState()
     val branchMockSubject by viewModel.branchMockSubject.collectAsState()
     val isDenemeMode by viewModel.isDenemeMode.collectAsState()
+    val isFullDenemeMode by viewModel.isFullDenemeMode.collectAsState()
     val denemeType by viewModel.denemeType.collectAsState()
     val timerMinutes by viewModel.timerDurationMinutes.collectAsState()
     val totalSecs by viewModel.timerTotalSeconds.collectAsState()
@@ -85,10 +104,16 @@ fun TimerScreen(viewModel: StudyViewModel) {
     val canFocusLock = isRunning || isPaused
 
     val availableSubjects = remember(userTrack, examTarget, timerExamStage, ydtLanguage) {
-        viewModel.getTimerSubjects(userTrack, examTarget, timerExamStage, ydtLanguage)
+        viewModel.getSubjectsForTrackAndStage(userTrack, examTarget, timerExamStage.ifBlank { "TYT" }, ydtLanguage)
     }
     val branchSubjects = remember(userTrack, examTarget, timerExamStage, ydtLanguage) {
-        viewModel.getSubjectsForTrackAndStage(userTrack, examTarget, timerExamStage, ydtLanguage)
+        viewModel.getSubjectsForTrackAndStage(userTrack, examTarget, timerExamStage.ifBlank { "TYT" }, ydtLanguage)
+    }
+    val canStartTimer = when {
+        examTarget == "YKS" && timerExamStage.isBlank() -> false
+        isFullDenemeMode -> true
+        isDenemeMode -> branchMockSubject.isNotBlank()
+        else -> timerSubject.isNotBlank()
     }
 
     BoxWithConstraints(
@@ -167,48 +192,203 @@ fun TimerScreen(viewModel: StudyViewModel) {
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    Text(
-                        text = TranslationHelper.getTranslation("timer_subject_label", lang),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    val showStageSubjects = examTarget != "YKS" || timerExamStage.isNotBlank()
+                    if (showStageSubjects) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("timer_subject_list")
+                        ) {
+                            items(availableSubjects, key = { it }) { subject ->
+                                val isSelected = !isFullDenemeMode && !isDenemeMode && timerSubject == subject
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                        .clickable { viewModel.selectTimerSubject(subject) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = TranslationHelper.localizeSubject(subject, lang),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("timer_subject_list")
-                    ) {
-                        items(availableSubjects, key = { it }) { subject ->
-                            val isSelected = timerSubject == subject || (isDenemeMode && subject == "Branş Denemesi")
-                            val isDenemeChip = subject == "Branş Denemesi" || subject == "Deneme Sınavı"
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (examTarget == "YKS") {
+                            val isTytStage = timerExamStage.equals("TYT", ignoreCase = true)
+                            val isYdtStage = timerExamStage.equals("YDT", ignoreCase = true)
+                            val fullKind = when {
+                                isTytStage -> "TYT"
+                                isYdtStage -> "YDT"
+                                else -> "AYT"
+                            }
+                            val fullTitleKey = when {
+                                isTytStage -> "timer_tyt_full_deneme"
+                                isYdtStage -> "timer_ydt_full_deneme"
+                                else -> "timer_ayt_full_deneme"
+                            }
+                            val fullDurationKey = when {
+                                isTytStage -> "timer_tyt_full_duration"
+                                isYdtStage -> "timer_ydt_full_duration"
+                                else -> "timer_ayt_full_duration"
+                            }
+                            val fullChipTag = if (isTytStage) "timer_tyt_deneme_chip" else "timer_ayt_deneme_chip"
+                            val isFullSelected = isFullDenemeMode && (
+                                (isTytStage && denemeType == "TYT Denemesi") ||
+                                    (!isTytStage && (denemeType == "AYT Denemesi" || denemeType == "YDT Denemesi"))
+                                )
+                            val isBransSelected = isDenemeMode && !isFullDenemeMode
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("timer_full_deneme_row"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (isFullSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        )
+                                        .clickable { viewModel.selectFullDenemeMode(fullKind) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag(fullChipTag),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = TranslationHelper.getTranslation(fullTitleKey, lang),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isFullSelected) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = TranslationHelper.getTranslation(fullDurationKey, lang),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isFullSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                                            else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (isBransSelected) MaterialTheme.colorScheme.tertiary
+                                            else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
+                                        )
+                                        .clickable { viewModel.selectTimerSubject("Branş Denemesi") }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("timer_brans_chip"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = TranslationHelper.localizeSubject("Branş Denemesi", lang),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isBransSelected) MaterialTheme.colorScheme.onTertiary
+                                        else MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                        } else {
+                            val isBransSelected = isDenemeMode && !isFullDenemeMode
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(
-                                        if (isSelected) {
-                                            if (isDenemeChip) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                                        } else MaterialTheme.colorScheme.surfaceVariant
+                                        if (isBransSelected) MaterialTheme.colorScheme.tertiary
+                                        else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
                                     )
-                                    .clickable { viewModel.selectTimerSubject(subject) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    .then(if (isDenemeChip) Modifier.testTag("timer_brans_chip") else Modifier)
+                                    .clickable { viewModel.selectTimerSubject("Branş Denemesi") }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("timer_brans_chip"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = TranslationHelper.localizeSubject(subject, lang),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isSelected) {
-                                        if (isDenemeChip) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary
-                                    } else MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = TranslationHelper.localizeSubject("Branş Denemesi", lang),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isBransSelected) MaterialTheme.colorScheme.onTertiary
+                                    else MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    if (isDenemeMode) {
+                    if (isFullDenemeMode) {
+                        val isTytFull = denemeType == "TYT Denemesi"
+                        val isYdtFull = denemeType == "YDT Denemesi"
+                        val cardTitleKey = when {
+                            isTytFull -> "timer_tyt_full_deneme"
+                            isYdtFull -> "timer_ydt_full_deneme"
+                            else -> "timer_ayt_full_deneme"
+                        }
+                        val cardDurKey = when {
+                            isTytFull -> "timer_tyt_full_duration"
+                            isYdtFull -> "timer_ydt_full_duration"
+                            else -> "timer_ayt_full_duration"
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("timer_full_deneme_card"),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = TranslationHelper.getTranslation(cardTitleKey, lang),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = TranslationHelper.getTranslation("timer_full_deneme_fixed_note", lang),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = TranslationHelper.getTranslation(cardDurKey, lang),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                        }
+                    } else if (isDenemeMode) {
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -221,12 +401,6 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                     text = TranslationHelper.getTranslation("brans_denemesi_title", lang),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = TranslationHelper.getTranslation("brans_denemesi_desc", lang),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -373,6 +547,7 @@ fun TimerScreen(viewModel: StudyViewModel) {
                 if (!isRunning && !isPaused) {
                     Button(
                         onClick = { viewModel.startCustomTimer() },
+                        enabled = canStartTimer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -465,13 +640,6 @@ fun TimerScreen(viewModel: StudyViewModel) {
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = TranslationHelper.getTranslation("timer_footer_note", lang),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
             }
         }
     }
