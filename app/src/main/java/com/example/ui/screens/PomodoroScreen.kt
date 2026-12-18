@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -696,6 +697,8 @@ fun ExamStageSelectorRow(
     tagPrefix: String,
     enabled: Boolean = true,
     includeMixed: Boolean = false,
+    showCancelArrowOnSelected: Boolean = false,
+    onCancelSelectedDeneme: (() -> Unit)? = null,
     onSelectStage: (String) -> Unit
 ) {
     val options = remember(userTrack, lang, includeMixed) {
@@ -720,6 +723,7 @@ fun ExamStageSelectorRow(
     ) {
         options.forEach { (code, label) ->
             val isSel = selectedStage.equals(code, ignoreCase = true)
+            val showArrow = isSel && showCancelArrowOnSelected && onCancelSelectedDeneme != null && code != "KARISIK"
             val tagCode = if (code.isBlank()) "GEN" else code
             Box(
                 modifier = Modifier
@@ -738,16 +742,36 @@ fun ExamStageSelectorRow(
                     )
                     .clickable(enabled = enabled) {
                         performAppHaptic(view, AppHapticTone.KEY_TAP)
-                        onSelectStage(code)
+                        if (showArrow) {
+                            onCancelSelectedDeneme?.invoke()
+                        } else {
+                            onSelectStage(code)
+                        }
                     }
                     .testTag("${tagPrefix}_$tagCode"),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (showArrow) {
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = TranslationHelper.getTranslation("cancel", lang),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .testTag("${tagPrefix}_${tagCode}_cancel_arrow")
+                        )
+                    }
+                }
             }
         }
     }

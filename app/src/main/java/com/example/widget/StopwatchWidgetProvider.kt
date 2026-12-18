@@ -73,8 +73,22 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_SW_START -> {
                 val snap = ActiveTimerManager.ensureInitialized(context)
-                ActiveTimerManager.startStopwatch(context, snap.stopwatch.subject)
-                AppActionLogger.logAction(context, "WIDGET", "sw_start")
+                val sw = snap.stopwatch
+                val needsSubjectPicker = sw.subject.isBlank() &&
+                    !sw.examStage.equals("KARISIK", ignoreCase = true) &&
+                    sw.currentElapsedMillis() == 0L
+                if (needsSubjectPicker) {
+                    val pickerIntent = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH, true)
+                        putExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH_PICK_SUBJECT, true)
+                    }
+                    context.startActivity(pickerIntent)
+                    AppActionLogger.logAction(context, "WIDGET", "sw_open_subject_picker")
+                } else {
+                    ActiveTimerManager.startStopwatch(context, sw.subject)
+                    AppActionLogger.logAction(context, "WIDGET", "sw_start")
+                }
                 refreshAllInstances(context)
             }
             ACTION_SW_PAUSE -> {
@@ -154,7 +168,7 @@ class StopwatchWidgetProvider : AppWidgetProvider() {
 
         val localizedSubject = TranslationHelper.localizeSubject(sw.subject, lang)
         val subjectBadge = when {
-            sw.examStage == "KARISIK" -> if (isTr) "Karışık" else "Mixed"
+            sw.examStage == "KARISIK" -> if (isTr) "Karma" else "Mixed"
             prefs.examTarget == "YKS" && sw.examStage.isNotBlank() && sw.subject.isNotBlank() ->
                 "${sw.examStage} • $localizedSubject"
             prefs.examTarget == "YKS" && sw.examStage.isNotBlank() -> sw.examStage

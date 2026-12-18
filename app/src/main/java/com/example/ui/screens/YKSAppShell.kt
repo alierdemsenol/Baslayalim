@@ -28,6 +28,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -47,8 +48,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +105,21 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.ExpandableSubjectChipsRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -155,9 +172,11 @@ import kotlinx.coroutines.launch
 internal fun computeFocusOverlayBrightness(
     lux: Float?,
     hasLightSensor: Boolean,
-    isBatterySaver: Boolean
+    isBatterySaver: Boolean,
+    isAutoBrightnessEnabled: Boolean = true
 ): Float {
-    if (isBatterySaver || !hasLightSensor) return 0.02f
+    if (isBatterySaver) return 0.02f
+    if (!hasLightSensor || !isAutoBrightnessEnabled) return 0.05f
     val value = lux ?: return 0.14f
     return when {
         value <= 15f -> 0.03f
@@ -195,6 +214,8 @@ fun YKSAppShell(
     val stopwatchIsRunning by viewModel.stopwatchIsRunning.collectAsState()
     val stopwatchElapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
     val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
+    val widgetSubjectPickerTrigger by viewModel.openWidgetSubjectPickerTrigger.collectAsState()
+    val pendingIncomingSync by viewModel.pendingIncomingSync.collectAsState()
     val animationsEnabled = LocalAnimationsEnabled.current && !isBatterySaverEnabled
 
     val initialTab = remember { if (initialOpenStopwatch) 2 else savedMainTab.coerceIn(0, 2) }
@@ -322,8 +343,20 @@ fun YKSAppShell(
         sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
     }
 
-    DisposableEffect(showDarkFocusOverlay, isBatterySaverEnabled, sensorManager, lightSensor) {
-        if (showDarkFocusOverlay && !isBatterySaverEnabled && sensorManager != null && lightSensor != null) {
+    val isAutoBrightnessEnabled = remember(context, showDarkFocusOverlay) {
+        try {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    DisposableEffect(showDarkFocusOverlay, isBatterySaverEnabled, isAutoBrightnessEnabled, sensorManager, lightSensor) {
+        if (showDarkFocusOverlay && !isBatterySaverEnabled && isAutoBrightnessEnabled && sensorManager != null && lightSensor != null) {
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent?) {
                     val v = event?.values?.firstOrNull() ?: return
@@ -351,7 +384,8 @@ fun YKSAppShell(
     val focusTargetBrightness = computeFocusOverlayBrightness(
         lux = ambientLux,
         hasLightSensor = lightSensor != null,
-        isBatterySaver = isBatterySaverEnabled
+        isBatterySaver = isBatterySaverEnabled,
+        isAutoBrightnessEnabled = isAutoBrightnessEnabled
     )
 
     DisposableEffect(showDarkFocusOverlay, shouldKeepScreenOn, focusTargetBrightness) {
@@ -670,7 +704,7 @@ fun YKSAppShell(
         }
 
         // Fullscreen AMOLED Focus Mode ("Odak Modu"): pure #000000 showing ONLY active counter
-        // styled to match the active timer mode + its stats, with zero clickable buttons.
+        // styled to match the active timer mode + its stats, with zero clickable clutter.
         if (showDarkFocusOverlay && userRole == UserPreferences.ROLE_STUDENT && focusLockedTarget != null) {
             DarkFocusFullscreenOverlay(
                 viewModel = viewModel,
@@ -682,6 +716,61 @@ fun YKSAppShell(
                     viewModel.clearFocusLock()
                 }
             )
+        }
+
+        // Widget full-screen subject picker (only when not in locked focus overlay)
+        if (!showDarkFocusOverlay && isOnboarded && userRole == UserPreferences.ROLE_STUDENT && widgetSubjectPickerTrigger > 0) {
+            WidgetSubjectPickerFullscreenPage(
+                viewModel = viewModel,
+                lang = userLanguage,
+                onDismiss = { viewModel.consumeWidgetSubjectPickerRequest() },
+                onStartWithSelection = { stage, subject ->
+                    viewModel.startStopwatchWithSubjectFromWidget(stage, subject)
+                    selectedTabItem = 2
+                    viewModel.selectMainTab(2)
+                    coroutineScope.launch { pagerState.scrollToPage(2) }
+                }
+            )
+        }
+
+        // Incoming LAN transfer approval dialog (suppressed while locked in focus mode)
+        if (!showDarkFocusOverlay) {
+            pendingIncomingSync?.let { req ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.respondToIncomingSync(false) },
+                    title = {
+                        Text(
+                            text = TranslationHelper.getTranslation("sync_approval_title", userLanguage),
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = String.format(
+                                Locale.getDefault(),
+                                TranslationHelper.getTranslation("sync_approval_desc_fmt", userLanguage),
+                                req.senderIp
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { viewModel.respondToIncomingSync(true) },
+                            modifier = Modifier.testTag("sync_approval_accept_btn")
+                        ) {
+                            Text(TranslationHelper.getTranslation("sync_approve_btn", userLanguage))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { viewModel.respondToIncomingSync(false) },
+                            modifier = Modifier.testTag("sync_approval_reject_btn")
+                        ) {
+                            Text(TranslationHelper.getTranslation("sync_reject_btn", userLanguage))
+                        }
+                    }
+                )
+            }
         }
     }
 }
@@ -990,8 +1079,8 @@ private fun DarkFocusFullscreenOverlay(
 
                             FocusStatPillRow(
                                 items = listOf(
-                                    "${elapsedSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("notif_sw_elapsed", lang),
-                                    "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("timer_duration_label", lang)
+                                    "${elapsedSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("focus_timer_elapsed_label", lang),
+                                    "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("focus_timer_duration_label", lang)
                                 )
                             )
                         }
@@ -1158,6 +1247,15 @@ private fun DarkFocusFullscreenOverlay(
                                     lastLapStr to TranslationHelper.getTranslation("stopwatch_lap", lang)
                                 )
                             )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            FocusLongPressLapButton(
+                                label = TranslationHelper.getTranslation("stopwatch_lap", lang),
+                                hint = TranslationHelper.getTranslation("focus_lap_hold_hint", lang),
+                                onLapTriggered = {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                    viewModel.addStopwatchLap()
+                                }
+                            )
                         }
                     }
                 }
@@ -1306,6 +1404,212 @@ private fun FocusSlideToUnlockBar(
                 tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(24.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun FocusLongPressLapButton(
+    label: String,
+    hint: String,
+    onLapTriggered: () -> Unit
+) {
+    val holdDurationMs = 650L
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF101012))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(50))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var completed = false
+                        val animJob = scope.launch {
+                            progress.snapTo(0f)
+                            progress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = holdDurationMs.toInt())
+                            )
+                            completed = true
+                            onLapTriggered()
+                            delay(150L)
+                            progress.snapTo(0f)
+                        }
+                        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                        waitForUpOrCancellation()
+                        if (!completed) {
+                            animJob.cancel()
+                            scope.launch { progress.snapTo(0f) }
+                        }
+                    }
+                }
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .semantics { contentDescription = hint }
+                .testTag("dark_focus_long_press_lap_btn"),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress.value },
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        trackColor = Color.White.copy(alpha = 0.12f),
+                        strokeWidth = 2.dp
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Flag,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.58f),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White.copy(alpha = 0.60f)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = Color.White.copy(alpha = 0.34f)
+        )
+    }
+}
+
+@Composable
+private fun WidgetSubjectPickerFullscreenPage(
+    viewModel: StudyViewModel,
+    lang: String,
+    onDismiss: () -> Unit,
+    onStartWithSelection: (String, String) -> Unit
+) {
+    val userTrack by viewModel.userTrack.collectAsState()
+    val examTarget by viewModel.examTarget.collectAsState()
+    val ydtLanguage by viewModel.ydtLanguage.collectAsState()
+    var selectedStage by remember { mutableStateOf(if (examTarget == "YKS") "TYT" else "") }
+    val subjects = remember(userTrack, examTarget, selectedStage, ydtLanguage) {
+        viewModel.getSubjectsForTrackAndStage(userTrack, examTarget, selectedStage.ifBlank { "TYT" }, ydtLanguage)
+    }
+    val view = LocalView.current
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        BackHandler(onBack = onDismiss)
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("widget_subject_picker_page"),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("widget_picker_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = TranslationHelper.getTranslation("back", lang)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = TranslationHelper.getTranslation("widget_pick_subject_title", lang),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = TranslationHelper.getTranslation("widget_pick_subject_desc", lang),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (examTarget == "YKS") {
+                        ExamStageSelectorRow(
+                            selectedStage = selectedStage,
+                            userTrack = userTrack,
+                            lang = lang,
+                            tagPrefix = "widget_picker_stage",
+                            includeMixed = true,
+                            onSelectStage = { stage ->
+                                selectedStage = stage
+                                if (stage == "KARISIK") {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                    onStartWithSelection("KARISIK", "Karışık")
+                                }
+                            }
+                        )
+                    }
+
+                    if (selectedStage != "KARISIK") {
+                        ExpandableSubjectChipsRow(
+                            subjects = subjects,
+                            selectedSubject = null,
+                            lang = lang,
+                            tagPrefix = "widget_picker_subject",
+                            useFlowLayout = true,
+                            chipCornerRadiusDp = 16,
+                            onSelectSubject = { subj ->
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                onStartWithSelection(selectedStage, subj)
+                            }
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("widget_picker_cancel_btn"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(TranslationHelper.getTranslation("cancel", lang))
+                }
+            }
         }
     }
 }

@@ -190,12 +190,15 @@ fun TimerScreen(viewModel: StudyViewModel) {
                     }
                 }
                 if (!isRunning && !isPaused) {
+                    val isAnyDenemeSelected = isFullDenemeMode || isDenemeMode
                     if (examTarget == "YKS") {
                         ExamStageSelectorRow(
                             selectedStage = timerExamStage,
                             userTrack = userTrack,
                             lang = lang,
                             tagPrefix = "timer_stage",
+                            showCancelArrowOnSelected = isAnyDenemeSelected,
+                            onCancelSelectedDeneme = { viewModel.selectTimerSubject("") },
                             onSelectStage = { viewModel.selectTimerExamStage(it) }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -203,18 +206,20 @@ fun TimerScreen(viewModel: StudyViewModel) {
 
                     val showStageSubjects = examTarget != "YKS" || timerExamStage.isNotBlank()
                     if (showStageSubjects) {
-                        ExpandableSubjectChipsRow(
-                            subjects = availableSubjects,
-                            selectedSubject = if (!isFullDenemeMode && !isDenemeMode) timerSubject else null,
-                            lang = lang,
-                            tagPrefix = "timer_subject",
-                            chipCornerRadiusDp = 20,
-                            horizontalSpacingDp = 8,
-                            onSelectSubject = { viewModel.selectTimerSubject(it) },
-                            modifier = Modifier.testTag("timer_subject_list")
-                        )
+                        if (!isAnyDenemeSelected) {
+                            ExpandableSubjectChipsRow(
+                                subjects = availableSubjects,
+                                selectedSubject = timerSubject,
+                                lang = lang,
+                                tagPrefix = "timer_subject",
+                                chipCornerRadiusDp = 20,
+                                horizontalSpacingDp = 8,
+                                onSelectSubject = { viewModel.selectTimerSubject(it) },
+                                modifier = Modifier.testTag("timer_subject_list")
+                            )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
 
                         if (examTarget == "YKS") {
                             val isTytStage = timerExamStage.equals("TYT", ignoreCase = true)

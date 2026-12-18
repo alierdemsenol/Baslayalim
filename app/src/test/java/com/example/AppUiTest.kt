@@ -951,37 +951,37 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         scrollVerticalListToTag("settings_about_card")
-        composeTestRule.onNodeWithText("Sürüm 0.0.8").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Tüm Verileri Sil", ignoreCase = true).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("settings_clear_data")).fetchSemanticsNodes().size)
 
-        scrollVerticalListToTag("developer_apps_btn")
-        composeTestRule.onNodeWithTag("about_version_text").assertIsDisplayed()
+        scrollVerticalListToTag("settings_license_footer")
+        composeTestRule.onNodeWithTag("check_updates_btn").assertIsDisplayed()
         composeTestRule.onNodeWithTag("github_releases_btn").assertIsDisplayed()
         composeTestRule.onNodeWithTag("developer_apps_btn").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("developer_apps_btn").assertTextEquals("Geliştirici")
-        composeTestRule.onNodeWithText("Ali Erdem ŞENOL", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("developer_apps_btn").assertTextEquals("Geliştirici: Ali Erdem Şenol")
+        composeTestRule.onNodeWithText("Başlayalım 0.0.9 • GNU GPLv3").assertIsDisplayed()
 
-        // Bug Report button is hidden until version text is tapped 7 times
+        // Bug Report button is hidden until footer is tapped 7 times
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("bug_report_btn")).fetchSemanticsNodes().size)
         repeat(6) {
-            composeTestRule.onNodeWithTag("about_version_text").performClick()
+            composeTestRule.onNodeWithTag("settings_license_footer").performClick()
             composeTestRule.waitForIdle()
         }
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("bug_report_btn")).fetchSemanticsNodes().size)
 
-        // 7th tap unlocks developer options and reveals Bug Report in exact position
-        composeTestRule.onNodeWithTag("about_version_text").performClick()
+        // 7th tap unlocks developer options and reveals Bug Report in place
+        composeTestRule.onNodeWithTag("settings_license_footer").performClick()
         composeTestRule.waitForIdle()
         assertEquals("Geliştirici seçenekleri açıldı", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        scrollVerticalListToTag("developer_apps_btn")
+        scrollVerticalListToTag("settings_license_footer")
         composeTestRule.onNodeWithTag("bug_report_btn").assertIsDisplayed()
 
-        val verY = composeTestRule.onNodeWithTag("about_version_text").fetchSemanticsNode().boundsInRoot.top
         val bugY = composeTestRule.onNodeWithTag("bug_report_btn").fetchSemanticsNode().boundsInRoot.top
+        val updY = composeTestRule.onNodeWithTag("check_updates_btn").fetchSemanticsNode().boundsInRoot.top
         val ghY = composeTestRule.onNodeWithTag("github_releases_btn").fetchSemanticsNode().boundsInRoot.top
         val devY = composeTestRule.onNodeWithTag("developer_apps_btn").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(verY < bugY && bugY < ghY && ghY < devY)
+        val footerY = composeTestRule.onNodeWithTag("settings_license_footer").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(bugY < updY && updY < ghY && ghY < devY && devY < footerY)
     }
 
     @Test
@@ -1373,11 +1373,20 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("settings_tab_1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Yedekleme").assertIsDisplayed()
 
-        // Veli Eşitlemesi switch and Rol switch are in Tab 0 directly below Profil
-        scrollVerticalListToTag("settings_parent_pairing_switch")
-        composeTestRule.onNodeWithTag("settings_parent_pairing_switch").assertIsDisplayed()
+        // Profili Düzenle is collapsed by default; role switcher lives inside it
+        scrollVerticalListToTag("profile_expand_header")
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("settings_switch_role_btn")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("profile_expand_header").performClick()
+        composeTestRule.waitForIdle()
         scrollVerticalListToTag("settings_switch_role_btn")
         composeTestRule.onNodeWithTag("settings_switch_role_btn").assertIsDisplayed()
+        // Collapse again before checking items below
+        scrollVerticalListToTag("profile_expand_header")
+        composeTestRule.onNodeWithTag("profile_expand_header").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("settings_parent_pairing_switch")
+        composeTestRule.onNodeWithTag("settings_parent_pairing_switch").assertIsDisplayed()
 
         // Uygulama Biçemi + Koyu temayı siyahlaştır switch
         scrollVerticalListToTag("settings_pitch_black_switch")
@@ -1389,13 +1398,10 @@ class AppUiTest {
         composeTestRule.waitForIdle()
         assertTrue(vm.isPitchBlackDarkEnabled.value)
 
-        // Sınav Tarihlerini Düzenle sits above Özel Geri Sayım Sayaçları (both visible at same scroll offset)
-        scrollVerticalListToTag("settings_custom_timers_card")
+        // Sınav Tarihlerini Düzenle merges custom countdown creation (+) button in its header
         scrollVerticalListToTag("settings_exam_dates_card")
         composeTestRule.onNodeWithText("ÖSYM ve MEB tarafından yapılan sınavların tarihlerini güncelleyebilirsin.").assertIsDisplayed()
-        val examTop = composeTestRule.onNodeWithTag("settings_exam_dates_card").fetchSemanticsNode().boundsInRoot.top
-        val timersTop = composeTestRule.onNodeWithTag("settings_custom_timers_card").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(examTop < timersTop)
+        composeTestRule.onNodeWithTag("add_custom_timer_btn").assertIsDisplayed()
     }
 
     @Test
@@ -1584,9 +1590,16 @@ class AppUiTest {
         val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
         val provider = StopwatchWidgetProvider()
 
-        // 1. Start from widget broadcast
+        // 1. Start from widget broadcast with blank subject opens subject picker instead of starting immediately
         composeTestRule.runOnUiThread {
             provider.onReceive(context, Intent(StopwatchWidgetProvider.ACTION_SW_START))
+        }
+        composeTestRule.waitForIdle()
+        assertFalse(ActiveTimerManager.snapshot.value.stopwatch.isRunning)
+
+        // With a subject selected, widget start runs immediately and stays synchronized
+        composeTestRule.runOnUiThread {
+            ActiveTimerManager.startStopwatch(context, "Matematik")
         }
         composeTestRule.waitForIdle()
         assertTrue(ActiveTimerManager.snapshot.value.stopwatch.isRunning)
@@ -1699,7 +1712,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         scrollVerticalListToTag("developer_apps_btn")
-        composeTestRule.onNodeWithTag("developer_apps_btn").assertTextEquals("Geliştirici")
+        composeTestRule.onNodeWithTag("developer_apps_btn").assertTextEquals("Geliştirici: Ali Erdem Şenol")
 
         scrollVerticalListToTag("settings_tab_1")
         composeTestRule.onNodeWithTag("settings_tab_1").performClick()
@@ -1846,7 +1859,7 @@ class AppUiTest {
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
     fun `applicationId is com alierdemsenol baslayalim and standardized labels have no emojis firar or dnd`() {
         assertEquals("com.alierdemsenol.baslayalim", BuildConfig.APPLICATION_ID)
-        assertEquals("0.0.8", BuildConfig.VERSION_NAME)
+        assertEquals("0.0.9", BuildConfig.VERSION_NAME)
 
         val forbidden = listOf("firar", "acil durum", "aynen devam", "rahatsız etmeyin", "rahatsiz etmeyin")
         val allTextKeys = listOf(
@@ -2096,8 +2109,9 @@ class AppUiTest {
     fun `focus overlay brightness scales with ambient light unless battery saver is active`() {
         // Battery saver forces ultra-low brightness regardless of high lux or light sensor availability
         assertEquals(0.02f, computeFocusOverlayBrightness(lux = 1200f, hasLightSensor = true, isBatterySaver = true), 0.001f)
-        // Missing light sensor falls back to ultra-low dim brightness
-        assertEquals(0.02f, computeFocusOverlayBrightness(lux = null, hasLightSensor = false, isBatterySaver = false), 0.001f)
+        // Missing light sensor or disabled auto-brightness falls back to dimmed 0.05f
+        assertEquals(0.05f, computeFocusOverlayBrightness(lux = null, hasLightSensor = false, isBatterySaver = false), 0.001f)
+        assertEquals(0.05f, computeFocusOverlayBrightness(lux = 900f, hasLightSensor = true, isBatterySaver = false, isAutoBrightnessEnabled = false), 0.001f)
         // Ambient light sensor brightens comfortably in daylight without blinding darkness
         val darkEnv = computeFocusOverlayBrightness(lux = 5f, hasLightSensor = true, isBatterySaver = false)
         val brightEnv = computeFocusOverlayBrightness(lux = 900f, hasLightSensor = true, isBatterySaver = false)
@@ -3330,9 +3344,9 @@ class AppUiTest {
         composeTestRule.onNodeWithText("Ayarlar").performClick()
         composeTestRule.waitForIdle()
 
-        scrollVerticalListToTag("about_version_text")
+        scrollVerticalListToTag("settings_license_footer")
         repeat(7) {
-            composeTestRule.onNodeWithTag("about_version_text").performClick()
+            composeTestRule.onNodeWithTag("settings_license_footer").performClick()
         }
         composeTestRule.waitForIdle()
 

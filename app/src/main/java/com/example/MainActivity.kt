@@ -55,11 +55,16 @@ class MainActivity : ComponentActivity() {
             openAgendaTrigger++
         }
         val shouldOpenStopwatchSave = intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH_SAVE_DIALOG, false) == true
-        if (intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH, false) == true || shouldOpenStopwatchSave) {
+        val shouldPickStopwatchSubject = intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH_PICK_SUBJECT, false) == true
+        if (intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH, false) == true ||
+            shouldOpenStopwatchSave || shouldPickStopwatchSubject
+        ) {
             openStopwatchOnLaunch = true
             openStopwatchTrigger++
             if (shouldOpenStopwatchSave) {
                 studyViewModel.requestOpenStopwatchSaveDialog()
+            } else if (shouldPickStopwatchSubject) {
+                studyViewModel.requestOpenWidgetSubjectPicker()
             }
         }
         setContent {
@@ -95,11 +100,16 @@ class MainActivity : ComponentActivity() {
             openAgendaTrigger++
         }
         val shouldOpenStopwatchSave = intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH_SAVE_DIALOG, false)
-        if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH, false) || shouldOpenStopwatchSave) {
+        val shouldPickStopwatchSubject = intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH_PICK_SUBJECT, false)
+        if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_STOPWATCH, false) ||
+            shouldOpenStopwatchSave || shouldPickStopwatchSubject
+        ) {
             openStopwatchOnLaunch = true
             openStopwatchTrigger++
             if (shouldOpenStopwatchSave) {
                 studyViewModel.requestOpenStopwatchSaveDialog()
+            } else if (shouldPickStopwatchSubject) {
+                studyViewModel.requestOpenWidgetSubjectPicker()
             }
         }
     }

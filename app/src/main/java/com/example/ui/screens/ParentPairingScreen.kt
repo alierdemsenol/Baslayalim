@@ -254,123 +254,10 @@ fun ParentPairingScreen(
                 }
             }
 
-            // Saved Parent Devices (with circular Refresh arrow to push student progress!)
-            item(key = "pp_saved_header") {
-                Text(
-                    text = TranslationHelper.getTranslation("saved_parent_devices", lang),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
+            val savedParentIds = savedParentDevices.map { it.id }.toSet()
+            val orderedPeers = discoveredPeers.sortedByDescending { it.stableId in savedParentIds }
 
-            if (savedParentDevices.isEmpty()) {
-                item(key = "pp_saved_empty") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Text(
-                            text = TranslationHelper.getTranslation("no_saved_parent_devices", lang),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-            } else {
-                itemsIndexed(savedParentDevices, key = { idx, d -> "sp_${idx}_${d.id}" }) { idx, device ->
-                    val roleLabel = if (device.role == UserPreferences.ROLE_PARENT) {
-                        TranslationHelper.getTranslation("role_badge_parent", lang)
-                    } else {
-                        TranslationHelper.getTranslation("role_badge_student", lang)
-                    }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Devices,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = device.compactSummary(),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = roleLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        viewModel.pushToParentPeer(device.ip, device.port) { status ->
-                                            Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .testTag("push_saved_parent_$idx")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = TranslationHelper.getTranslation("parent_push_action", lang),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { viewModel.removeParentDevice(device.id) },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = TranslationHelper.getTranslation("delete", lang),
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Live Auto-Discovered Open Devices on Same Wi-Fi (Brand + Username ONLY, no model!)
+            // Live Auto-Discovered Open Devices on Same Wi-Fi (Saved online devices pinned to top)
             item(key = "pp_nearby_header") {
                 Column {
                     Text(
@@ -387,7 +274,7 @@ fun ParentPairingScreen(
                 }
             }
 
-            if (discoveredPeers.isEmpty()) {
+            if (orderedPeers.isEmpty()) {
                 item(key = "pp_nearby_empty") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -403,7 +290,8 @@ fun ParentPairingScreen(
                     }
                 }
             } else {
-                itemsIndexed(discoveredPeers, key = { idx, p -> "dp_${idx}_${p.stableId}" }) { idx, peer ->
+                itemsIndexed(orderedPeers, key = { idx, p -> "dp_${idx}_${p.stableId}" }) { idx, peer ->
+                    val isSaved = peer.stableId in savedParentIds
                     val roleLabel = if (peer.role == UserPreferences.ROLE_PARENT) {
                         TranslationHelper.getTranslation("role_badge_parent", lang)
                     } else {
@@ -412,7 +300,10 @@ fun ParentPairingScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSaved) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                            else MaterialTheme.colorScheme.surface
+                        )
                     ) {
                         Row(
                             modifier = Modifier
@@ -429,29 +320,54 @@ fun ParentPairingScreen(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                        .background(
+                                            if (isSaved) MaterialTheme.colorScheme.tertiaryContainer
+                                            else MaterialTheme.colorScheme.primaryContainer
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Wifi,
+                                        imageVector = if (isSaved) Icons.Filled.Devices else Icons.Filled.Wifi,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = if (isSaved) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
-                                    Text(
-                                        text = peer.compactSummary(),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = peer.compactSummary(),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isSaved) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = TranslationHelper.getTranslation("saved_device_online_badge", lang),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = roleLabel,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
+                                        color = if (isSaved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -459,17 +375,32 @@ fun ParentPairingScreen(
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { viewModel.saveParentDevice(peer) },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("save_parent_peer_$idx")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.BookmarkAdd,
-                                        contentDescription = TranslationHelper.getTranslation("save_device", lang),
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
+                                if (isSaved) {
+                                    IconButton(
+                                        onClick = { viewModel.removeParentDevice(peer.stableId) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("remove_saved_parent_$idx")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = TranslationHelper.getTranslation("delete", lang),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = { viewModel.saveParentDevice(peer) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("save_parent_peer_$idx")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.BookmarkAdd,
+                                            contentDescription = TranslationHelper.getTranslation("save_device", lang),
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = {

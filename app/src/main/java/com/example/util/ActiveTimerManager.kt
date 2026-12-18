@@ -348,6 +348,44 @@ object ActiveTimerManager {
         AppActionLogger.logAction(context, "STOPWATCH", "lap_added")
     }
 
+    fun updateStopwatchLap(context: Context, lapNumber: Int, newLapTimeMillis: Long) {
+        val safeMs = newLapTimeMillis.coerceAtLeast(0L)
+        updateSnapshot(context) { cur ->
+            val currentLaps = cur.stopwatch.laps
+            if (currentLaps.none { it.lapNumber == lapNumber }) return@updateSnapshot cur
+            var runningTotal = 0L
+            val rebuilt = currentLaps.mapIndexed { idx, lap ->
+                val duration = if (lap.lapNumber == lapNumber) safeMs else lap.lapTimeMillis.coerceAtLeast(0L)
+                runningTotal += duration
+                PersistentStopwatchLap(
+                    lapNumber = idx + 1,
+                    lapTimeMillis = duration,
+                    totalTimeMillis = runningTotal
+                )
+            }
+            cur.copy(stopwatch = cur.stopwatch.copy(laps = rebuilt))
+        }
+        AppActionLogger.logAction(context, "STOPWATCH", "lap_updated")
+    }
+
+    fun deleteStopwatchLap(context: Context, lapNumber: Int) {
+        updateSnapshot(context) { cur ->
+            val filtered = cur.stopwatch.laps.filterNot { it.lapNumber == lapNumber }
+            var runningTotal = 0L
+            val rebuilt = filtered.mapIndexed { idx, lap ->
+                val duration = lap.lapTimeMillis.coerceAtLeast(0L)
+                runningTotal += duration
+                PersistentStopwatchLap(
+                    lapNumber = idx + 1,
+                    lapTimeMillis = duration,
+                    totalTimeMillis = runningTotal
+                )
+            }
+            cur.copy(stopwatch = cur.stopwatch.copy(laps = rebuilt))
+        }
+        AppActionLogger.logAction(context, "STOPWATCH", "lap_deleted")
+    }
+
     fun resetStopwatch(context: Context) {
         val snap = updateSnapshot(context) { cur ->
             val nextMode = fallbackNotificationMode(cur, clearing = "STOPWATCH")

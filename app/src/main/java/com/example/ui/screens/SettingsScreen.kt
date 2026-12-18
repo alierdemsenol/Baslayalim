@@ -75,6 +75,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
@@ -83,15 +85,18 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SupervisorAccount
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -125,11 +130,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
 import com.example.data.preferences.UserPreferences
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
 import com.example.util.LocalSyncHelper
 import com.example.util.TranslationHelper
+import com.example.util.UpdateCheckResult
+import com.example.util.UpdateCheckerHelper
 import com.example.util.performAppHaptic
 import com.example.widget.ExamWidgetUpdater
 import kotlinx.coroutines.launch
@@ -198,6 +206,9 @@ fun SettingsScreen(
     var bugReportFile by remember { mutableStateOf<File?>(null) }
     var showLegacyWifiMenu by remember { mutableStateOf(false) }
     var showLegacyWifiModal by remember { mutableStateOf(false) }
+    var isProfileExpanded by remember { mutableStateOf(false) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var updateAvailableInfo by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -455,11 +466,46 @@ fun SettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = TranslationHelper.getTranslation("profile_info", lang),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        isProfileExpanded = !isProfileExpanded
+                                    }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("profile_expand_header"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = TranslationHelper.getTranslation("profile_info", lang),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isProfileExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = if (isProfileExpanded) {
+                                        TranslationHelper.getTranslation("close", lang)
+                                    } else {
+                                        TranslationHelper.getTranslation("profile_info", lang)
+                                    },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (isProfileExpanded) {
                             Spacer(modifier = Modifier.height(12.dp))
 
                             OutlinedTextField(
@@ -645,6 +691,7 @@ fun SettingsScreen(
                                         ydtLanguage = selectedYdtLang,
                                         role = userRole
                                     )
+                                    isProfileExpanded = false
                                     Toast.makeText(
                                         context,
                                         TranslationHelper.getTranslation("profile_updated", lang),
@@ -659,6 +706,35 @@ fun SettingsScreen(
                                 Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(TranslationHelper.getTranslation("save_changes", lang), fontWeight = FontWeight.Bold)
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                    val nextRole = if (isParent) UserPreferences.ROLE_STUDENT else UserPreferences.ROLE_PARENT
+                                    viewModel.setUserRole(nextRole)
+                                    onBack?.invoke()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_switch_role_btn")
+                            ) {
+                                Icon(Icons.Filled.SupervisorAccount, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isParent) {
+                                        TranslationHelper.getTranslation("switch_to_student", lang)
+                                    } else {
+                                        TranslationHelper.getTranslation("switch_to_parent", lang)
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             }
                         }
                     }
@@ -711,66 +787,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // ROLE SWITCHER CARD (Directly under Profile / Parent Pairing)
-                item(key = "settings_role_switch") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.SupervisorAccount,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = TranslationHelper.getTranslation("switch_role_title", lang),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val currentRoleName = if (isParent) {
-                                TranslationHelper.getTranslation("role_parent", lang)
-                            } else {
-                                TranslationHelper.getTranslation("role_student", lang)
-                            }
-                            Text(
-                                text = currentRoleName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    val nextRole = if (isParent) UserPreferences.ROLE_STUDENT else UserPreferences.ROLE_PARENT
-                                    viewModel.setUserRole(nextRole)
-                                    onBack?.invoke()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("settings_switch_role_btn")
-                            ) {
-                                Icon(Icons.Filled.SupervisorAccount, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isParent) {
-                                        TranslationHelper.getTranslation("switch_to_student", lang)
-                                    } else {
-                                        TranslationHelper.getTranslation("switch_to_parent", lang)
-                                    },
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
+
 
                 // APP STYLE (UYGULAMA BİÇEMİ) & PURE BLACK DARK SWITCH & ACCENT COLOR CARD
                 item(key = "settings_theme") {
@@ -1052,7 +1069,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // EXAM DATES CARD (ABOVE Custom Timers — Both Student and Parent)
+                // EXAM DATES & CUSTOM COUNTDOWNS CARD (Filtered by Exam Target & Track)
                 item(key = "settings_exam_dates") {
                     Card(
                         modifier = Modifier
@@ -1062,19 +1079,42 @@ fun SettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = TranslationHelper.getTranslation("edit_exam_dates_title", lang),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = TranslationHelper.getTranslation("edit_exam_dates_title", lang),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (!isParent) {
+                                    IconButton(
+                                        onClick = { showAddCustomTimerDialog = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("add_custom_timer_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = TranslationHelper.getTranslation("add_custom_timer", lang),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -1085,23 +1125,36 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             val isTr = lang == "TR"
-                            val examsToDisplay = remember(isTr) {
-                                if (isTr) {
-                                    listOf(
-                                        Triple("MSÜ", "MSÜ Askeri Sınav", "20 Mart 2027"),
-                                        Triple("TYT", "TYT (YKS 1. Oturum)", "19 Haziran 2027"),
-                                        Triple("AYT", "AYT (YKS 2. Oturum)", "20 Haziran 2027"),
-                                        Triple("LGS", "LGS Sınavı", "6 Haziran 2027"),
-                                        Triple("KPSS", "KPSS Lisans", "18 Temmuz 2027")
-                                    )
-                                } else {
-                                    listOf(
-                                        Triple("MSÜ", "MSÜ Military Exam", "March 20, 2027"),
-                                        Triple("TYT", "TYT (YKS Session 1)", "June 19, 2027"),
-                                        Triple("AYT", "AYT (YKS Session 2)", "June 20, 2027"),
-                                        Triple("LGS", "LGS High School Exam", "June 6, 2027"),
-                                        Triple("KPSS", "KPSS Civil Service", "July 18, 2027")
-                                    )
+                            val examsToDisplay = remember(isTr, currentExamTarget, currentTrack) {
+                                when (currentExamTarget) {
+                                    "LGS" -> if (isTr) {
+                                        listOf(Triple("LGS", "LGS Sınavı", "6 Haziran 2027"))
+                                    } else {
+                                        listOf(Triple("LGS", "LGS High School Exam", "June 6, 2027"))
+                                    }
+                                    "KPSS" -> if (isTr) {
+                                        listOf(Triple("KPSS", "KPSS Lisans", "18 Temmuz 2027"))
+                                    } else {
+                                        listOf(Triple("KPSS", "KPSS Civil Service", "July 18, 2027"))
+                                    }
+                                    else -> {
+                                        val isDil = currentTrack == "Dil"
+                                        if (isTr) {
+                                            listOf(
+                                                Triple("MSÜ", "MSÜ Askeri Sınav", "20 Mart 2027"),
+                                                Triple("TYT", "TYT (YKS 1. Oturum)", "19 Haziran 2027"),
+                                                if (isDil) Triple("YDT", "YDT (YKS 3. Oturum)", "20 Haziran 2027")
+                                                else Triple("AYT", "AYT (YKS 2. Oturum)", "20 Haziran 2027")
+                                            )
+                                        } else {
+                                            listOf(
+                                                Triple("MSÜ", "MSÜ Military Exam", "March 20, 2027"),
+                                                Triple("TYT", "TYT (YKS Session 1)", "June 19, 2027"),
+                                                if (isDil) Triple("YDT", "YDT (YKS Session 3)", "June 20, 2027")
+                                                else Triple("AYT", "AYT (YKS Session 2)", "June 20, 2027")
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -1131,174 +1184,125 @@ fun SettingsScreen(
                                         OutlinedButton(
                                             onClick = { showEditExamDialog = code },
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(36.dp)
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Text(TranslationHelper.getTranslation("edit", lang), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-                }
 
-                if (!isParent) {
-                    // CUSTOM TIMERS CARD (BELOW Exam Dates — Student only)
-                    item(key = "settings_custom_timers") {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_custom_timers_card"),
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
+                            if (!isParent && customTimers.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Filled.Timer,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = TranslationHelper.getTranslation("custom_timers_title", lang),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = TranslationHelper.getTranslation("custom_timers_desc", lang),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                if (customTimers.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                            .padding(14.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = TranslationHelper.getTranslation("no_custom_timers", lang),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    val now = remember(customTimers) { System.currentTimeMillis() }
-                                    val sdf = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US) }
-                                    val isTr = lang == "TR"
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        customTimers.forEach { timer ->
-                                            val diff = (timer.targetTimestamp - now).coerceAtLeast(0)
-                                            val daysRemaining = diff / (24L * 3600L * 1000L)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val now = remember(customTimers) { System.currentTimeMillis() }
+                                val sdf = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US) }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    customTimers.forEach { timer ->
+                                        val diff = (timer.targetTimestamp - now).coerceAtLeast(0)
+                                        val daysRemaining = diff / (24L * 3600L * 1000L)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                modifier = Modifier.weight(1f)
                                             ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.weight(1f)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(36.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Timer,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.width(10.dp))
-                                                    Column {
-                                                        Text(
-                                                            text = timer.title,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        )
-                                                        Text(
-                                                            text = sdf.format(Date(timer.targetTimestamp)),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Timer,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
                                                 }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Text(
+                                                        text = timer.title,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = sdf.format(Date(timer.targetTimestamp)),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
 
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(8.dp))
-                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = ExamWidgetUpdater.formatCountdownText(timer.title, daysRemaining, isTr),
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                color = MaterialTheme.colorScheme.primary
-                                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = ExamWidgetUpdater.formatCountdownText(timer.title, daysRemaining, isTr),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = MaterialTheme.colorScheme.primary
                                                         )
-                                                    }
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    IconButton(
-                                                        onClick = {
-                                                            viewModel.deleteCustomTimer(timer)
-                                                            Toast.makeText(
-                                                                context,
-                                                                "\"${timer.title}\" ${TranslationHelper.getTranslation("timer_deleted", lang)}",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        },
-                                                        modifier = Modifier.size(36.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Delete,
-                                                            contentDescription = TranslationHelper.getTranslation("delete", lang),
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                IconButton(
+                                                    onClick = {
+                                                        viewModel.deleteCustomTimer(timer)
+                                                        Toast.makeText(
+                                                            context,
+                                                            "\"${timer.title}\" ${TranslationHelper.getTranslation("timer_deleted", lang)}",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    },
+                                                    modifier = Modifier.size(48.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Delete,
+                                                        contentDescription = TranslationHelper.getTranslation("delete", lang),
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
                                                 }
                                             }
                                         }
                                     }
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Button(
-                                    onClick = { showAddCustomTimerDialog = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("add_custom_timer_btn")
-                                ) {
-                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(TranslationHelper.getTranslation("add_custom_timer", lang), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
                 }
 
-                // ABOUT CARD (Version 0.0.5 -> Bug Report -> GitHub Releases -> Developer & More Apps)
+                // ABOUT CARD (Update Check -> Releases -> Developer -> Footer w/ 7-tap dev unlock)
                 item(key = "settings_about") {
                     Card(
                         modifier = Modifier
@@ -1342,11 +1346,139 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            Text(
-                                text = TranslationHelper.getTranslation("version_label", lang),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            if (devOptionsUnlocked) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val (text, file) = viewModel.generatePrivacySafeBugReport()
+                                            bugReportText = text
+                                            bugReportFile = file
+                                            showBugReportDialog = true
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("bug_report_btn"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(TranslationHelper.getTranslation("bug_report_btn", lang), fontWeight = FontWeight.SemiBold)
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            Button(
+                                enabled = !isCheckingUpdates,
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    isCheckingUpdates = true
+                                    scope.launch {
+                                        val result = UpdateCheckerHelper.checkForUpdates(BuildConfig.VERSION_NAME)
+                                        isCheckingUpdates = false
+                                        when (result) {
+                                            is UpdateCheckResult.UpToDate -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    TranslationHelper.getTranslation("update_up_to_date", lang),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            is UpdateCheckResult.UpdateAvailable -> {
+                                                updateAvailableInfo = result
+                                            }
+                                            is UpdateCheckResult.Error -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    TranslationHelper.getTranslation("update_error", lang),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
                                 modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("check_updates_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (isCheckingUpdates) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(TranslationHelper.getTranslation("update_checking", lang))
+                                } else {
+                                    Icon(Icons.Filled.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(TranslationHelper.getTranslation("check_updates_btn", lang), fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alierdemsenol/Baslayalim/releases"))
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("github_releases_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("github_releases", lang),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            FilledTonalButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alierdemsenol"))
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("developer_apps_btn"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("developer_apps", lang),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    TranslationHelper.getTranslation("about_footer_fmt", lang),
+                                    BuildConfig.VERSION_NAME
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
                                         performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
@@ -1363,83 +1495,8 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    .testTag("about_version_text")
-                            )
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            Text(
-                                text = "Ali Erdem ŞENOL",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            if (devOptionsUnlocked) {
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val (text, file) = viewModel.generatePrivacySafeBugReport()
-                                            bugReportText = text
-                                            bugReportFile = file
-                                            showBugReportDialog = true
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("bug_report_btn"),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(TranslationHelper.getTranslation("bug_report_btn", lang), fontWeight = FontWeight.SemiBold)
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alierdemsenol/Baslayalim/releases"))
-                                    context.startActivity(intent)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("github_releases_btn"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(TranslationHelper.getTranslation("github_releases", lang))
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            FilledTonalButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alierdemsenol"))
-                                    context.startActivity(intent)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("developer_apps_btn"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(TranslationHelper.getTranslation("developer_apps", lang))
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = TranslationHelper.getTranslation("license_footer_note", lang),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.testTag("settings_license_footer")
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("settings_license_footer")
                             )
                         }
                     }
@@ -1550,97 +1607,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // Saved Transfer Devices
-                            Text(
-                                text = TranslationHelper.getTranslation("saved_devices_title", lang),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (savedTransferDevices.isEmpty()) {
-                                Text(
-                                    text = TranslationHelper.getTranslation("no_saved_devices", lang),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                savedTransferDevices.forEachIndexed { idx, device ->
-                                    val roleBadge = if (device.role == UserPreferences.ROLE_PARENT) {
-                                        TranslationHelper.getTranslation("role_badge_parent", lang)
-                                    } else {
-                                        TranslationHelper.getTranslation("role_badge_student", lang)
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.weight(1f),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Devices,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column {
-                                                Text(
-                                                    text = device.compactSummary(),
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = roleBadge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.secondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.syncWithPeerAuto(device.ip, device.port) { status ->
-                                                        Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                                    .testTag("sync_saved_device_$idx")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Refresh,
-                                                    contentDescription = TranslationHelper.getTranslation("sync_now_btn", lang),
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { viewModel.removeTransferDevice(device.id) },
-                                                modifier = Modifier.size(48.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Delete,
-                                                    contentDescription = TranslationHelper.getTranslation("delete", lang),
-                                                    tint = MaterialTheme.colorScheme.error
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Nearby Discovered Devices on Same Wi-Fi
+                            // Nearby Discovered Devices on Same Wi-Fi (Saved online devices pinned to top)
                             Text(
                                 text = TranslationHelper.getTranslation("nearby_devices_title", lang),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -1671,7 +1638,10 @@ fun SettingsScreen(
                 }
 
                 if (discoveredPeers.isNotEmpty()) {
-                    itemsIndexed(discoveredPeers, key = { idx, p -> "swd_${idx}_${p.stableId}" }) { idx, peer ->
+                    val savedTransferIds = savedTransferDevices.map { it.id }.toSet()
+                    val orderedTransferPeers = discoveredPeers.sortedByDescending { it.stableId in savedTransferIds }
+                    itemsIndexed(orderedTransferPeers, key = { idx, p -> "swd_${idx}_${p.stableId}" }) { idx, peer ->
+                        val isSaved = peer.stableId in savedTransferIds
                         val roleBadge = if (peer.role == UserPreferences.ROLE_PARENT) {
                             TranslationHelper.getTranslation("role_badge_parent", lang)
                         } else {
@@ -1680,7 +1650,10 @@ fun SettingsScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSaved) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                else MaterialTheme.colorScheme.surface
+                            )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1694,19 +1667,40 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Wifi,
+                                        imageVector = if (isSaved) Icons.Filled.Devices else Icons.Filled.Wifi,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text(
-                                            text = peer.compactSummary(),
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = peer.compactSummary(),
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (isSaved) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = TranslationHelper.getTranslation("saved_device_online_badge", lang),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Text(
                                             text = roleBadge,
                                             style = MaterialTheme.typography.labelSmall,
@@ -1717,17 +1711,32 @@ fun SettingsScreen(
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { viewModel.saveTransferDevice(peer) },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .testTag("save_transfer_peer_$idx")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.BookmarkAdd,
-                                            contentDescription = TranslationHelper.getTranslation("save_device", lang),
-                                            tint = MaterialTheme.colorScheme.secondary
-                                        )
+                                    if (isSaved) {
+                                        IconButton(
+                                            onClick = { viewModel.removeTransferDevice(peer.stableId) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("remove_saved_transfer_peer_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = TranslationHelper.getTranslation("delete", lang),
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { viewModel.saveTransferDevice(peer) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("save_transfer_peer_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.BookmarkAdd,
+                                                contentDescription = TranslationHelper.getTranslation("save_device", lang),
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
                                     }
                                     Button(
                                         onClick = {
@@ -1735,7 +1744,9 @@ fun SettingsScreen(
                                                 Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                             }
                                         },
-                                        modifier = Modifier.testTag("sync_discovered_peer_$idx")
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("sync_discovered_peer_$idx")
                                     ) {
                                         Text(TranslationHelper.getTranslation("sync_now_btn", lang))
                                     }
@@ -1840,7 +1851,7 @@ fun SettingsScreen(
                 when (targetExam) {
                     "MSÜ" -> "20"
                     "TYT" -> "19"
-                    "AYT" -> "20"
+                    "AYT", "YDT" -> "20"
                     "LGS" -> "6"
                     "KPSS" -> "18"
                     else -> "20"
@@ -2141,6 +2152,53 @@ fun SettingsScreen(
                     "\"$title\" ${TranslationHelper.getTranslation("timer_added", lang)}",
                     Toast.LENGTH_SHORT
                 ).show()
+            }
+        )
+    }
+
+    updateAvailableInfo?.let { info ->
+        AlertDialog(
+            onDismissRequest = { updateAvailableInfo = null },
+            title = { Text(TranslationHelper.getTranslation("update_available_title", lang)) },
+            text = {
+                Text(
+                    String.format(
+                        Locale.US,
+                        TranslationHelper.getTranslation("update_available_desc_fmt", lang),
+                        info.latestVersion,
+                        BuildConfig.VERSION_NAME
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val candidateUrl = info.apkDownloadUrl ?: info.releaseUrl
+                        val safeUrl = if (UpdateCheckerHelper.isSafeReleaseUrl(candidateUrl)) {
+                            candidateUrl
+                        } else {
+                            UpdateCheckerHelper.RELEASES_PAGE_URL
+                        }
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                TranslationHelper.getTranslation("update_error", lang),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        updateAvailableInfo = null
+                    },
+                    modifier = Modifier.testTag("update_download_confirm_btn")
+                ) {
+                    Text(TranslationHelper.getTranslation("update_download_btn", lang))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateAvailableInfo = null }) {
+                    Text(TranslationHelper.getTranslation("cancel", lang))
+                }
             }
         )
     }

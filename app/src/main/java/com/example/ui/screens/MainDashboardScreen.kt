@@ -60,6 +60,14 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -1194,48 +1202,57 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Calculate,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = TranslationHelper.getTranslation("calculator", lang),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-        },
-        text = {
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        BackHandler(onBack = onDismiss)
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("calculator_fullscreen_page"),
+            color = MaterialTheme.colorScheme.background
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 16.dp, vertical = 20.dp),
-                    contentAlignment = Alignment.CenterEnd
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("calculator_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = TranslationHelper.getTranslation("back", lang)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Calculate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = display,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 32.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        text = TranslationHelper.getTranslation("calculator", lang),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 val buttons = remember {
                     listOf(
@@ -1247,71 +1264,158 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
                     )
                 }
 
-                buttons.forEach { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        row.forEach { label ->
-                            val isOp = label == "÷" || label == "×" || label == "-" || label == "+" || label == "="
-                            val isAction = label == "C" || label == "⌫" || label == "%"
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        when {
-                                            label == "=" -> MaterialTheme.colorScheme.primary
-                                            isOp -> MaterialTheme.colorScheme.primaryContainer
-                                            isAction -> MaterialTheme.colorScheme.surfaceVariant
-                                            else -> MaterialTheme.colorScheme.surface
-                                        }
-                                    )
-                                    .clickable {
-                                        when (label) {
-                                            "C" -> onClear()
-                                            "⌫" -> onBackspace()
-                                            "%" -> {
-                                                val v = display.toDoubleOrNull() ?: 0.0
-                                                display = formatNumber(v / 100.0)
-                                            }
-                                            "=" -> onEqual()
-                                            "+", "-", "×", "÷" -> onOperator(label)
-                                            "." -> onDecimal()
-                                            "00" -> {
-                                                onDigit("0")
-                                                onDigit("0")
-                                            }
-                                            else -> onDigit(label)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val isLandscape = maxWidth > maxHeight && maxWidth >= 500.dp
+
+                    val handleCalcTap: (String) -> Unit = { label ->
+                        when (label) {
+                            "C" -> onClear()
+                            "⌫" -> onBackspace()
+                            "%" -> {
+                                val v = display.toDoubleOrNull() ?: 0.0
+                                display = formatNumber(v / 100.0)
+                            }
+                            "=" -> onEqual()
+                            "+", "-", "×", "÷" -> onOperator(label)
+                            "." -> onDecimal()
+                            "00" -> {
+                                onDigit("0")
+                                onDigit("0")
+                            }
+                            else -> onDigit(label)
+                        }
+                    }
+
+                    @Composable
+                    fun DisplayCard(modifier: Modifier = Modifier, fontSizeSp: Int = 44) {
+                        Box(
+                            modifier = modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                                .padding(horizontal = 20.dp, vertical = 20.dp),
+                            contentAlignment = Alignment.BottomEnd
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.Bottom
                             ) {
+                                if (pendingOp != null && operand1 != null) {
+                                    Text(
+                                        text = "${formatNumber(operand1!!)} $pendingOp",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
                                 Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = when {
-                                        label == "=" -> MaterialTheme.colorScheme.onPrimary
-                                        isOp -> MaterialTheme.colorScheme.onPrimaryContainer
-                                        isAction -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
+                                    text = display,
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = fontSizeSp.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("calculator_display")
                                 )
                             }
                         }
                     }
+
+                    @Composable
+                    fun Keypad(modifier: Modifier = Modifier) {
+                        Column(
+                            modifier = modifier,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            buttons.forEach { row ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEach { label ->
+                                        val isOp = label == "÷" || label == "×" || label == "-" || label == "+" || label == "="
+                                        val isAction = label == "C" || label == "⌫" || label == "%"
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(
+                                                    when {
+                                                        label == "=" -> MaterialTheme.colorScheme.primary
+                                                        isOp -> MaterialTheme.colorScheme.primaryContainer
+                                                        isAction -> MaterialTheme.colorScheme.surfaceVariant
+                                                        else -> MaterialTheme.colorScheme.surface
+                                                    }
+                                                )
+                                                .clickable { handleCalcTap(label) }
+                                                .testTag("calc_btn_$label"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = when {
+                                                    label == "=" -> MaterialTheme.colorScheme.onPrimary
+                                                    isOp -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                    isAction -> MaterialTheme.colorScheme.error
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            DisplayCard(
+                                modifier = Modifier
+                                    .weight(0.42f)
+                                    .fillMaxHeight(),
+                                fontSizeSp = 40
+                            )
+                            Keypad(
+                                modifier = Modifier
+                                    .weight(0.58f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            DisplayCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(0.28f),
+                                fontSizeSp = 48
+                            )
+                            Keypad(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(0.72f)
+                            )
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) {
-                Text(TranslationHelper.getTranslation("close", lang))
-            }
         }
-    )
+    }
 }
 
 @Composable

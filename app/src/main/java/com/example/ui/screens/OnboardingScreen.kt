@@ -395,10 +395,6 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                     label = TranslationHelper.getTranslation("badge_agenda", lang)
                                 )
                                 FeatureBadge(
-                                    icon = Icons.Filled.MenuBook,
-                                    label = TranslationHelper.getTranslation("bookshelf_title", lang)
-                                )
-                                FeatureBadge(
                                     icon = Icons.Filled.BarChart,
                                     label = TranslationHelper.getTranslation("badge_stats", lang)
                                 )

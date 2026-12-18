@@ -49,6 +49,7 @@ object NotificationHelper {
     const val EXTRA_OPEN_AGENDA = "extra_open_agenda"
     const val EXTRA_OPEN_STOPWATCH = "extra_open_stopwatch"
     const val EXTRA_OPEN_STOPWATCH_SAVE_DIALOG = "extra_open_stopwatch_save_dialog"
+    const val EXTRA_OPEN_STOPWATCH_PICK_SUBJECT = "extra_open_stopwatch_pick_subject"
 
     fun createNotificationChannel(context: Context) {
         try {

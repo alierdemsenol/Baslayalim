@@ -46,6 +46,13 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.Locale
 
+data class IncomingSyncRequest(
+    val senderIp: String,
+    val isParentPush: Boolean,
+    val isPinVerified: Boolean,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 object LocalSyncHelper {
 
     const val DEFAULT_PORT = 8888
@@ -340,6 +347,7 @@ object LocalSyncHelper {
         expectedPin: String,
         loopContinuously: Boolean = false,
         onParentSnapshotSaved: (() -> Unit)? = null,
+        onConfirmIncomingSync: (suspend (IncomingSyncRequest) -> Boolean)? = null,
         onStatus: (String) -> Unit
     ) = withContext(Dispatchers.IO) {
         var serverSocket: ServerSocket? = null
@@ -368,34 +376,17 @@ object LocalSyncHelper {
                     val writer = PrintWriter(clientSocket.outputStream, true)
                     val header = reader.readLine()?.trim() ?: ""
 
+                    val senderIp = clientSocket.inetAddress?.hostAddress ?: "unknown"
                     when {
                         header == CMD_PARENT_PUSH -> {
-                            writer.println("OK")
-                            val payload = readLengthPrefixedPayload(reader)
-                            if (payload.isNotBlank()) {
-                                val saved = BackupHelper.saveParentStudentSnapshot(context, payload)
-                                if (saved != null) {
-                                    writer.println("PUSH_OK")
-                                    onParentSnapshotSaved?.let { cb ->
-                                        withContext(Dispatchers.Main.immediate) { cb() }
-                                    }
-                                    emitStatus(
-                                        onStatus,
-                                        if (tr) "Öğrenci verileri alındı (${saved.studentName.ifBlank { saved.compactDeviceInfo() }})!"
-                                        else "Student snapshot received (${saved.studentName.ifBlank { saved.compactDeviceInfo() }})!"
-                                    )
-                                } else {
-                                    writer.println("ERROR: Invalid snapshot")
-                                }
-                            }
-                        }
-                        header.startsWith(CMD_PARENT_PUSH_PIN_PREFIX) -> {
-                            val pin = header.removePrefix(CMD_PARENT_PUSH_PIN_PREFIX).trim()
-                            if (pin != expectedPin) {
-                                writer.println("ERROR: Key Mismatch")
+                            val approved = onConfirmIncomingSync?.invoke(
+                                IncomingSyncRequest(senderIp = senderIp, isParentPush = true, isPinVerified = false)
+                            ) ?: true
+                            if (!approved) {
+                                writer.println("REJECTED")
                                 emitStatus(
                                     onStatus,
-                                    if (tr) "Hata: 4 haneli anahtar eşleşmedi!" else "Error: 4-digit key mismatch!"
+                                    if (tr) "Gelen veri aktarımı reddedildi." else "Incoming transfer rejected."
                                 )
                             } else {
                                 writer.println("OK")
@@ -418,34 +409,89 @@ object LocalSyncHelper {
                                 }
                             }
                         }
-                        header == CMD_AUTO_SYNC || header == expectedPin -> {
-                            writer.println("OK")
-                            val clientJson = readLengthPrefixedPayload(reader)
-                            if (clientJson.isNotBlank()) {
-                                BackupHelper.restoreFromBackupJson(context, clientJson)
+                        header.startsWith(CMD_PARENT_PUSH_PIN_PREFIX) -> {
+                            val pin = header.removePrefix(CMD_PARENT_PUSH_PIN_PREFIX).trim()
+                            if (pin != expectedPin) {
+                                writer.println("ERROR: Key Mismatch")
+                                emitStatus(
+                                    onStatus,
+                                    if (tr) "Hata: 4 haneli anahtar eşleşmedi!" else "Error: 4-digit key mismatch!"
+                                )
+                            } else {
+                                val approved = onConfirmIncomingSync?.invoke(
+                                    IncomingSyncRequest(senderIp = senderIp, isParentPush = true, isPinVerified = true)
+                                ) ?: true
+                                if (!approved) {
+                                    writer.println("REJECTED")
+                                    emitStatus(
+                                        onStatus,
+                                        if (tr) "Gelen veri aktarımı reddedildi." else "Incoming transfer rejected."
+                                    )
+                                } else {
+                                    writer.println("OK")
+                                    val payload = readLengthPrefixedPayload(reader)
+                                    if (payload.isNotBlank()) {
+                                        val saved = BackupHelper.saveParentStudentSnapshot(context, payload)
+                                        if (saved != null) {
+                                            writer.println("PUSH_OK")
+                                            onParentSnapshotSaved?.let { cb ->
+                                                withContext(Dispatchers.Main.immediate) { cb() }
+                                            }
+                                            emitStatus(
+                                                onStatus,
+                                                if (tr) "Öğrenci verileri alındı (${saved.studentName.ifBlank { saved.compactDeviceInfo() }})!"
+                                                else "Student snapshot received (${saved.studentName.ifBlank { saved.compactDeviceInfo() }})!"
+                                            )
+                                        } else {
+                                            writer.println("ERROR: Invalid snapshot")
+                                        }
+                                    }
+                                }
                             }
-                            val db = AppDatabase.getDatabase(context)
-                            val hostSessions = db.studySessionDao().getAllSessionsOnce()
-                            val hostTimers = db.customTimerDao().getAllTimersOnce()
-                            val hostNotes = db.dailyNoteDao().getAllNotesOnce()
-                            val hostJson = BackupHelper.createBackupJson(
-                                context = context,
-                                sessions = hostSessions,
-                                customTimers = hostTimers,
-                                dailyNotes = hostNotes,
-                                includeBooks = UserPreferences(context).includeBooksInSync
-                            )
+                        }
+                        header == CMD_AUTO_SYNC || header == expectedPin -> {
+                            val approved = onConfirmIncomingSync?.invoke(
+                                IncomingSyncRequest(
+                                    senderIp = senderIp,
+                                    isParentPush = false,
+                                    isPinVerified = header == expectedPin
+                                )
+                            ) ?: true
+                            if (!approved) {
+                                writer.println("REJECTED")
+                                emitStatus(
+                                    onStatus,
+                                    if (tr) "Gelen veri aktarımı reddedildi." else "Incoming transfer rejected."
+                                )
+                            } else {
+                                writer.println("OK")
+                                val clientJson = readLengthPrefixedPayload(reader)
+                                if (clientJson.isNotBlank()) {
+                                    BackupHelper.restoreFromBackupJson(context, clientJson)
+                                }
+                                val db = AppDatabase.getDatabase(context)
+                                val hostSessions = db.studySessionDao().getAllSessionsOnce()
+                                val hostTimers = db.customTimerDao().getAllTimersOnce()
+                                val hostNotes = db.dailyNoteDao().getAllNotesOnce()
+                                val hostJson = BackupHelper.createBackupJson(
+                                    context = context,
+                                    sessions = hostSessions,
+                                    customTimers = hostTimers,
+                                    dailyNotes = hostNotes,
+                                    includeBooks = UserPreferences(context).includeBooksInSync
+                                )
 
-                            writer.println(hostJson.length)
-                            writer.print(hostJson)
-                            writer.flush()
+                                writer.println(hostJson.length)
+                                writer.print(hostJson)
+                                writer.flush()
 
-                            AppActionLogger.logAction(context, "SYNC", "server_sync_complete notes=${hostNotes.size}")
-                            emitStatus(
-                                onStatus,
-                                if (tr) "Senkronizasyon tamamlandı! Veriler aktarıldı."
-                                else "Sync complete! Progress transferred."
-                            )
+                                AppActionLogger.logAction(context, "SYNC", "server_sync_complete notes=${hostNotes.size}")
+                                emitStatus(
+                                    onStatus,
+                                    if (tr) "Senkronizasyon tamamlandı! Veriler aktarıldı."
+                                    else "Sync complete! Progress transferred."
+                                )
+                            }
                         }
                         else -> {
                             writer.println("ERROR: Key Mismatch")
@@ -560,6 +606,11 @@ object LocalSyncHelper {
             writer.println(header)
 
             val ack = reader.readLine()
+            if (ack == "REJECTED") {
+                emitStatus(onStatus, if (tr) "Karşı cihaz aktarımı reddetti." else "Transfer rejected by the other device.")
+                socket.close()
+                return@withContext
+            }
             if (ack != "OK") {
                 emitStatus(onStatus, if (tr) "Hata: Eşleşme kodu reddedildi!" else "Error: Pairing key rejected!")
                 socket.close()
@@ -608,6 +659,11 @@ object LocalSyncHelper {
             writer.println(header)
 
             val ack = reader.readLine()
+            if (ack == "REJECTED") {
+                emitStatus(onStatus, if (tr) "Karşı cihaz aktarımı reddetti." else "Transfer rejected by the other device.")
+                socket.close()
+                return@withContext
+            }
             if (ack != "OK") {
                 emitStatus(onStatus, if (tr) "Hata: Veli cihazı anahtarı reddetti!" else "Error: Parent device rejected key!")
                 socket.close()

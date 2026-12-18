@@ -31,7 +31,11 @@ object TranslationHelper {
     fun localizeSubject(subject: String, lang: String, userTrack: String = ""): String {
         val isSayisal = userTrack.trim().equals("Sayısal", ignoreCase = true)
         if (lang.equals("TR", ignoreCase = true)) {
-            if (isSayisal && subject.trim().equals("TYT Türkçe", ignoreCase = true)) {
+            val trimmed = subject.trim()
+            if (trimmed.equals("Karışık", ignoreCase = true) || trimmed.equals("KARISIK", ignoreCase = true)) {
+                return "Karma"
+            }
+            if (isSayisal && trimmed.equals("TYT Türkçe", ignoreCase = true)) {
                 return "Türkçe"
             }
             return subject
@@ -148,7 +152,8 @@ object TranslationHelper {
         "TYT Sosyal & Fen" to "TYT Social & Science",
         "Deneme Sınavı" to "Mock Exam",
         "Branş Denemesi" to "Subject Mock",
-        "Karışık" to "Mixed"
+        "Karışık" to "Mixed",
+        "Karma" to "Mixed"
     )
 
     private val subjectReverseMap = subjectEnMap.entries.associate { (tr, en) ->
@@ -191,7 +196,7 @@ object TranslationHelper {
         "guide_step_fmt" to "%d / %d",
         "guide_next_btn" to "Sonraki",
         "guide_stopwatch_title" to "Kronometre",
-        "guide_stopwatch_desc" to "Başlatmadan önce sınav aşamasını ve dersini seç; Türkçe ile Matematik altındaki dersleri ok simgesiyle açabilirsin. Karışık modda TYT/AYT ve ders ayrımı olmadan süre tutulur; tur attıktan sonra sonlandırırken son tur öncesine ve sonrasına ders veya virgülle ayırarak birden çok kitap ekleyebilirsin.",
+        "guide_stopwatch_desc" to "Başlatmadan önce sınav aşamasını ve dersini seç; Türkçe ile Matematik altındaki dersleri ok simgesiyle açabilirsin. Karma modda TYT/AYT ve ders ayrımı olmadan süre tutulur; tur attıktan sonra sonlandırırken son tur öncesine ve sonrasına ders veya virgülle ayırarak birden çok kitap ekleyebilirsin.",
         "guide_timer_title" to "Geri Sayım & Deneme",
         "guide_timer_desc" to "TYT ya da AYT aşamasını seçtiğinde yalnızca o sınava ait genel deneme ve branş denemesi seçenekleri yan yana açılır. Kilit simgesiyle odak moduna geçince saat sayacın altında görünür; üstteki müzik düğmesine tek dokunuşla duraklatıp devam edebilir, sağa veya sola sürükleyip bırakarak parça değiştirebilirsin.",
         "guide_pomodoro_title" to "Pomodoro Tekniği",
@@ -299,7 +304,7 @@ object TranslationHelper {
         "stage_tyt" to "TYT",
         "stage_ayt" to "AYT",
         "stage_ydt" to "YDT",
-        "stage_karisik" to "Karışık",
+        "stage_karisik" to "Karma",
         "stage_general" to "Genel",
         "agenda_edit_record" to "Kaydı Detaylı Düzenle",
         "agenda_move_to_date" to "Farklı Güne Taşı",
@@ -416,7 +421,7 @@ object TranslationHelper {
         "focus_media_prev" to "Önceki parça",
         "focus_media_play_pause" to "Oynat veya duraklat",
         "focus_media_next" to "Sonraki parça",
-        "focus_karisik_mode_info" to "Karışık çözüm modu aktif — TYT/AYT ve ders ayrımı olmadan kaydedilir.",
+        "focus_karisik_mode_info" to "Karma çözüm modu aktif — TYT/AYT ve ders ayrımı olmadan kaydedilir.",
         "stats_avg_zero_hint" to "İlk kullanımdan itibaren boş günler 0 kabul edilir",
         "paydos_dialog_title" to "Paydos & Gün Sonu Hislerin",
         "paydos_dialog_question" to "Bugünkü çalışma performansın ve ruh halin nasıl?",
@@ -434,7 +439,7 @@ object TranslationHelper {
         "sw_lap_segments_optional_hint" to "İstersen son turdan önceki ve sonraki bölümlere ders seçebilirsin (zorunlu değil).",
         "sw_before_last_lap" to "Son turdan öncesi",
         "sw_after_last_lap" to "Son turdan sonrası",
-        "sw_optional_none" to "Karışık (Seçilmedi)",
+        "sw_optional_none" to "Karma (Seçilmedi)",
 
         // ViewModel Toasts & Notifications
         "toast_exam_date_updated" to "Sınav tarihi güncellendi!",
@@ -465,7 +470,7 @@ object TranslationHelper {
 
         // Settings Screen
         "settings_header" to "Ayarlar",
-        "profile_info" to "Profil Bilgileri",
+        "profile_info" to "Profili Düzenle",
         "your_name" to "Adın",
         "target_exam" to "Hedef Sınavı:",
         "exam_yks_sub" to "Üniversite",
@@ -536,9 +541,9 @@ object TranslationHelper {
         "import_dialog_title" to "Yedek Geri Yükle",
         "paste_json_hint" to "Veya JSON Kodunu Yapıştır:",
         "about_title" to "Uygulama Hakkında",
-        "version_label" to "Sürüm 0.0.8",
+        "version_label" to "Sürüm 0.0.9",
         "dev_options_unlocked" to "Geliştirici seçenekleri açıldı",
-        "github_releases" to "GitHub Sürüm Notları (Releases)",
+        "github_releases" to "GitHub Sürüm Notları",
         "bug_report_btn" to "Hata Raporu Al",
         "bug_report_dialog_title" to "Hata Raporu Oluşturuldu",
         "bug_report_privacy_note" to "Gizlilik ve Güvenlik: Bu rapor kişisel ve ajanda verilerinizi gizli tutar. Yalnızca marka/model/Android sürümü bilgisi ve şifrelenmiş tanılama paketi içerir.",
@@ -547,7 +552,7 @@ object TranslationHelper {
         "save_file_txt" to "Dosyaya Kaydet (.txt)",
         "share_report" to "Paylaş / Gönder",
         "report_saved_toast" to "Hata raporu dosyası kaydedildi!",
-        "developer_apps" to "Geliştirici",
+        "developer_apps" to "Geliştirici: Ali Erdem Şenol",
 
         // v0.0.5 Role Selection, Parent Mode, Wi-Fi Discovery, Smart Books, Tabbed Settings
         "role_label" to "Kullanım Rolün",
@@ -576,13 +581,13 @@ object TranslationHelper {
         "no_saved_parent_devices" to "Henüz kayıtlı veli cihazı yok. Yukarıdaki açık cihazlardan ekleyebilirsin.",
         "nearby_devices_title" to "Aynı Wi-Fi Ağındaki Açık Cihazlar",
         "nearby_devices_scanning" to "Aynı ağdaki açık cihazlar otomatik taranıyor...",
-        "nearby_devices_empty" to "Yakında açık cihaz görünmüyor. Diğer cihazda da ilgili menünün açık olduğundan emin ol veya sağ üstteki 3 noktadan eski yöntemi kullan.",
+        "nearby_devices_empty" to "Yakında açık cihaz görünmüyor. Diğer cihazda da ilgili menünün açık olduğundan emin ol veya sağ üstteki 3 noktadan IP ve 4 haneli kodla aktarım yap.",
         "saved_devices_title" to "Kayıtlı Cihazlarım",
         "no_saved_devices" to "Henüz kayıtlı cihaz yok. Bulunan cihazların yanındaki kaydet simgesiyle ekleyebilirsin.",
         "save_device" to "Cihazı Kaydet",
         "device_saved_toast" to "Cihaz kayıtlı listesine eklendi!",
         "device_removed_toast" to "Cihaz listeden kaldırıldı.",
-        "legacy_sync_menu_item" to "Eski Yöntem (IP & 4 Haneli Anahtar)",
+        "legacy_sync_menu_item" to "IP ve 4 haneli kodla cihazlar arası aktarım",
         "sync_now_btn" to "Eşitle",
         "settings_tab_general" to "Genel",
         "settings_tab_sync_wifi" to "Yedekleme",
@@ -662,8 +667,33 @@ object TranslationHelper {
         "sw_test_count_optional" to "Test",
         "sw_question_count_optional" to "Soru Sayısı",
         "parent_daily_questions_fmt" to "%d Soru",
-        "license_footer_note" to "Başlayalım • GNU GPLv3 (Özgür Yazılım)",
-        "quote_swipe_action_cd" to "Aşağıya taşımak için sağa kaydır"
+        "license_footer_note" to "Başlayalım • GNU GPLv3",
+        "quote_swipe_action_cd" to "Aşağıya taşımak için sağa kaydır",
+        // v0.0.9 additions
+        "check_updates_btn" to "Güncellemeleri Denetle",
+        "update_checking" to "Denetleniyor...",
+        "update_up_to_date" to "Uygulama güncel.",
+        "update_available_title" to "Yeni Sürüm Mevcut",
+        "update_available_desc_fmt" to "Yeni sürüm %s yayınlandı (mevcut: %s). İndirmek için GitHub sürüm sayfasına gitmek ister misin?",
+        "update_download_btn" to "Sürümü Aç / İndir",
+        "update_error" to "Güncelleme denetlenemedi. Bağlantını kontrol et.",
+        "about_footer_fmt" to "Başlayalım %s • GNU GPLv3",
+        "focus_timer_duration_label" to "Sayaç Süresi",
+        "focus_timer_elapsed_label" to "Geçen Süre",
+        "focus_lap_hold_hint" to "Tur eklemek için basılı tut",
+        "widget_pick_subject_title" to "Ders Seç",
+        "widget_pick_subject_desc" to "Kronometreyi başlatmak için bir ders veya Karma seç.",
+        "sw_review_count_label" to "Tekrar",
+        "sw_edit_lap_title" to "Turu Düzenle",
+        "sw_lap_duration_ms_hint" to "Tur süresi (ss:dd:sn veya dd:sn)",
+        "sw_lap_deleted_toast" to "Tur silindi",
+        "sw_lap_updated_toast" to "Tur güncellendi",
+        "sync_approval_title" to "Veri Aktarım Onayı",
+        "sync_approval_desc_fmt" to "%s cihazından gelen verileri kabul edip kendi verilerinle eşitlemek istiyor musun?",
+        "sync_approve_btn" to "Onayla",
+        "sync_reject_btn" to "Reddet",
+        "sync_rejected_msg" to "Karşı cihaz aktarımı reddetti.",
+        "saved_device_online_badge" to "Kayıtlı"
     )
 
     private val enMap = mapOf(
@@ -961,7 +991,7 @@ object TranslationHelper {
 
         // Settings Screen
         "settings_header" to "Settings",
-        "profile_info" to "Profile Details",
+        "profile_info" to "Edit Profile",
         "your_name" to "Your Name",
         "target_exam" to "Target Exam:",
         "exam_yks_sub" to "University",
@@ -1032,9 +1062,9 @@ object TranslationHelper {
         "import_dialog_title" to "Restore Backup",
         "paste_json_hint" to "Or paste JSON text:",
         "about_title" to "About App",
-        "version_label" to "Version 0.0.8",
+        "version_label" to "Version 0.0.9",
         "dev_options_unlocked" to "Developer options unlocked",
-        "github_releases" to "GitHub Release Notes",
+        "github_releases" to "GitHub Releases",
         "bug_report_btn" to "Generate Bug Report",
         "bug_report_dialog_title" to "Bug Report Created",
         "bug_report_privacy_note" to "Privacy & Security: This report protects your personal and agenda data. It includes only device/Android OS version info and an encrypted diagnostic packet.",
@@ -1043,7 +1073,7 @@ object TranslationHelper {
         "save_file_txt" to "Save File (.txt)",
         "share_report" to "Share Report",
         "report_saved_toast" to "Bug report file saved!",
-        "developer_apps" to "Developer",
+        "developer_apps" to "Developer: Ali Erdem Şenol",
 
         // v0.0.5 Role Selection, Parent Mode, Wi-Fi Discovery, Smart Books, Tabbed Settings
         "role_label" to "Your Role",
@@ -1072,13 +1102,13 @@ object TranslationHelper {
         "no_saved_parent_devices" to "No saved parent devices yet. Save a nearby device from the list above.",
         "nearby_devices_title" to "Open Devices on Same Wi-Fi",
         "nearby_devices_scanning" to "Automatically scanning nearby open devices...",
-        "nearby_devices_empty" to "No open devices detected yet. Make sure the screen is open on the other device, or use the top-right 3-dot menu for manual IP + PIN.",
+        "nearby_devices_empty" to "No open devices detected yet. Make sure the screen is open on the other device, or use the top-right 3-dot menu to transfer via IP and 4-digit code.",
         "saved_devices_title" to "Saved Devices",
         "no_saved_devices" to "No saved devices yet. Tap save next to a discovered device to keep it here.",
         "save_device" to "Save Device",
         "device_saved_toast" to "Device saved to your list!",
         "device_removed_toast" to "Device removed from list.",
-        "legacy_sync_menu_item" to "Legacy Method (IP & 4-Digit Key)",
+        "legacy_sync_menu_item" to "Transfer via IP and 4-digit code",
         "sync_now_btn" to "Sync",
         "settings_tab_general" to "General",
         "settings_tab_sync_wifi" to "Backup",
@@ -1158,7 +1188,32 @@ object TranslationHelper {
         "sw_test_count_optional" to "Tests",
         "sw_question_count_optional" to "Questions",
         "parent_daily_questions_fmt" to "%d Questions",
-        "license_footer_note" to "Başlayalım • GNU GPLv3 (Free Software)",
-        "quote_swipe_action_cd" to "Swipe right to move below"
+        "license_footer_note" to "Başlayalım • GNU GPLv3",
+        "quote_swipe_action_cd" to "Swipe right to move below",
+        // v0.0.9 additions
+        "check_updates_btn" to "Check for Updates",
+        "update_checking" to "Checking...",
+        "update_up_to_date" to "App is up to date.",
+        "update_available_title" to "Update Available",
+        "update_available_desc_fmt" to "Version %s is available (current: %s). Would you like to open the GitHub release page to download it?",
+        "update_download_btn" to "Open Release / Download",
+        "update_error" to "Could not check for updates. Check your connection.",
+        "about_footer_fmt" to "Başlayalım %s • GNU GPLv3",
+        "focus_timer_duration_label" to "Timer Duration",
+        "focus_timer_elapsed_label" to "Elapsed Time",
+        "focus_lap_hold_hint" to "Hold for lap",
+        "widget_pick_subject_title" to "Select Subject",
+        "widget_pick_subject_desc" to "Pick a subject or Mixed to start the stopwatch.",
+        "sw_review_count_label" to "Review",
+        "sw_edit_lap_title" to "Edit Lap",
+        "sw_lap_duration_ms_hint" to "Lap time (hh:mm:ss or mm:ss)",
+        "sw_lap_deleted_toast" to "Lap deleted",
+        "sw_lap_updated_toast" to "Lap updated",
+        "sync_approval_title" to "Data Transfer Approval",
+        "sync_approval_desc_fmt" to "Do you want to accept incoming data from %s and sync with your device?",
+        "sync_approve_btn" to "Approve",
+        "sync_reject_btn" to "Reject",
+        "sync_rejected_msg" to "Transfer rejected by the other device.",
+        "saved_device_online_badge" to "Saved"
     )
 }

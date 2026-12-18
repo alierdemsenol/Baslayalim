@@ -47,15 +47,18 @@ import com.example.util.ActiveTimerManager
 import com.example.util.ActiveTimerSnapshot
 import com.example.util.AppActionLogger
 import com.example.util.BackupHelper
+import com.example.util.IncomingSyncRequest
 import com.example.util.LocalSyncHelper
 import com.example.util.MotivationalQuotes
 import com.example.util.NotificationHelper
 import com.example.util.Quote
 import com.example.util.TranslationHelper
 import com.example.widget.ExamWidgetUpdater
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -213,6 +216,38 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _openStopwatchSaveDialogTrigger = MutableStateFlow(0)
     val openStopwatchSaveDialogTrigger: StateFlow<Int> = _openStopwatchSaveDialogTrigger.asStateFlow()
+
+    private val _openWidgetSubjectPickerTrigger = MutableStateFlow(0)
+    val openWidgetSubjectPickerTrigger: StateFlow<Int> = _openWidgetSubjectPickerTrigger.asStateFlow()
+
+    private val _pendingIncomingSync = MutableStateFlow<IncomingSyncRequest?>(null)
+    val pendingIncomingSync: StateFlow<IncomingSyncRequest?> = _pendingIncomingSync.asStateFlow()
+    private var incomingSyncDeferred: CompletableDeferred<Boolean>? = null
+
+    fun requestOpenWidgetSubjectPicker() {
+        _openWidgetSubjectPickerTrigger.value += 1
+    }
+
+    fun consumeWidgetSubjectPickerRequest() {
+        _openWidgetSubjectPickerTrigger.value = 0
+    }
+
+    fun startStopwatchWithSubjectFromWidget(stage: String, subject: String) {
+        val normStage = normalizeStageForTrack(stage, allowMixed = true)
+        _stopwatchExamStage.value = normStage
+        _stopwatchSubject.value = subject
+        ActiveTimerManager.setStopwatchExamStage(getApplication(), normStage)
+        ActiveTimerManager.setStopwatchSubject(getApplication(), subject)
+        ActiveTimerManager.startStopwatch(getApplication(), subject)
+        consumeWidgetSubjectPickerRequest()
+    }
+
+    fun respondToIncomingSync(approved: Boolean) {
+        val deferred = incomingSyncDeferred
+        incomingSyncDeferred = null
+        _pendingIncomingSync.value = null
+        deferred?.complete(approved)
+    }
 
     private val _lastReportedWeekKey = MutableStateFlow(prefs.lastReportedWeekKey)
     private val _lastReportedMonthKey = MutableStateFlow(prefs.lastReportedMonthKey)
@@ -744,6 +779,24 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                             refreshParentSnapshotFromPrefs()
                         }
                     },
+                    onConfirmIncomingSync = { request ->
+                        val deferred = CompletableDeferred<Boolean>()
+                        withContext(Dispatchers.Main.immediate) {
+                            incomingSyncDeferred?.complete(false)
+                            incomingSyncDeferred = deferred
+                            _pendingIncomingSync.value = request
+                        }
+                        val decision = withTimeoutOrNull(30_000L) {
+                            deferred.await()
+                        } ?: false
+                        withContext(Dispatchers.Main.immediate) {
+                            if (incomingSyncDeferred === deferred) {
+                                incomingSyncDeferred = null
+                                _pendingIncomingSync.value = null
+                            }
+                        }
+                        decision
+                    },
                     onStatus = { msg ->
                         _lanTransferStatus.value = msg
                         if (msg.contains("tamamlandı", ignoreCase = true) ||
@@ -766,6 +819,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         lanSyncServerJob?.cancel()
         lanDiscoveryJob = null
         lanSyncServerJob = null
+        incomingSyncDeferred?.complete(false)
+        incomingSyncDeferred = null
+        _pendingIncomingSync.value = null
         _isLanDiscoveryActive.value = false
         _isSyncListenerRunning.value = false
     }
@@ -1285,7 +1341,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     fun updateExamDate(target: String, timestamp: Long) {
         when (target) {
             "TYT" -> prefs.customTytExamDate = timestamp
-            "AYT" -> prefs.customAytExamDate = timestamp
+            "AYT", "YDT" -> prefs.customAytExamDate = timestamp
             "LGS" -> prefs.customLgsExamDate = timestamp
             "KPSS" -> prefs.customKpssExamDate = timestamp
             "MSÜ" -> prefs.customMsuExamDate = timestamp
@@ -1852,7 +1908,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 val snap = ActiveTimerManager.ensureInitialized(getApplication())
                 if (!snap.stopwatch.isRunning) break
                 _stopwatchElapsedMillis.value = snap.stopwatch.currentElapsedMillis()
-                delay(80L)
+                val loopDelayMs = when {
+                    _isBatterySaverEnabled.value -> 300L
+                    _focusLockedTarget.value == FocusModeTarget.STOPWATCH -> 250L
+                    else -> 120L
+                }
+                delay(loopDelayMs)
             }
         }
     }
@@ -1863,6 +1924,16 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addStopwatchLap() {
         ActiveTimerManager.addStopwatchLap(getApplication())
+    }
+
+    fun updateStopwatchLap(lapNumber: Int, newLapTimeMillis: Long) {
+        ActiveTimerManager.updateStopwatchLap(getApplication(), lapNumber, newLapTimeMillis)
+        _toastEvent.value = t("sw_lap_updated_toast")
+    }
+
+    fun deleteStopwatchLap(lapNumber: Int) {
+        ActiveTimerManager.deleteStopwatchLap(getApplication(), lapNumber)
+        _toastEvent.value = t("sw_lap_deleted_toast")
     }
 
     fun requestOpenStopwatchSaveDialog() {
