@@ -70,14 +70,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.ExpandableSubjectChipsRow
 import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
@@ -88,6 +93,7 @@ fun TimerScreen(viewModel: StudyViewModel) {
     val userTrack by viewModel.userTrack.collectAsState()
     val examTarget by viewModel.examTarget.collectAsState()
     val ydtLanguage by viewModel.ydtLanguage.collectAsState()
+    val view = LocalView.current
 
     val timerSubject by viewModel.timerSubject.collectAsState()
     val timerExamStage by viewModel.timerExamStage.collectAsState()
@@ -162,7 +168,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                         }
 
                         IconButton(
-                            onClick = { viewModel.toggleFocusLock(FocusModeTarget.TIMER) },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                viewModel.toggleFocusLock(FocusModeTarget.TIMER)
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -194,32 +203,16 @@ fun TimerScreen(viewModel: StudyViewModel) {
 
                     val showStageSubjects = examTarget != "YKS" || timerExamStage.isNotBlank()
                     if (showStageSubjects) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("timer_subject_list")
-                        ) {
-                            items(availableSubjects, key = { it }) { subject ->
-                                val isSelected = !isFullDenemeMode && !isDenemeMode && timerSubject == subject
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable { viewModel.selectTimerSubject(subject) }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = TranslationHelper.localizeSubject(subject, lang),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                        ExpandableSubjectChipsRow(
+                            subjects = availableSubjects,
+                            selectedSubject = if (!isFullDenemeMode && !isDenemeMode) timerSubject else null,
+                            lang = lang,
+                            tagPrefix = "timer_subject",
+                            chipCornerRadiusDp = 20,
+                            horizontalSpacingDp = 8,
+                            onSelectSubject = { viewModel.selectTimerSubject(it) },
+                            modifier = Modifier.testTag("timer_subject_list")
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -263,7 +256,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                             if (isFullSelected) MaterialTheme.colorScheme.primary
                                             else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                         )
-                                        .clickable { viewModel.selectFullDenemeMode(fullKind) }
+                                        .clickable {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            viewModel.selectFullDenemeMode(fullKind)
+                                        }
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                         .testTag(fullChipTag),
                                     contentAlignment = Alignment.Center
@@ -293,7 +289,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                             if (isBransSelected) MaterialTheme.colorScheme.tertiary
                                             else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
                                         )
-                                        .clickable { viewModel.selectTimerSubject("Branş Denemesi") }
+                                        .clickable {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            viewModel.selectTimerSubject("Branş Denemesi")
+                                        }
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                         .testTag("timer_brans_chip"),
                                     contentAlignment = Alignment.Center
@@ -317,7 +316,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                         if (isBransSelected) MaterialTheme.colorScheme.tertiary
                                         else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
                                     )
-                                    .clickable { viewModel.selectTimerSubject("Branş Denemesi") }
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        viewModel.selectTimerSubject("Branş Denemesi")
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag("timer_brans_chip"),
                                 contentAlignment = Alignment.Center
@@ -404,29 +406,17 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    branchSubjects.forEach { bSubj ->
-                                        val isSel = branchMockSubject == bSubj
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(if (isSel) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface)
-                                                .clickable { viewModel.selectBranchMockSubject(bSubj) }
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                                .testTag("branch_subject_$bSubj")
-                                        ) {
-                                            Text(
-                                                text = TranslationHelper.localizeSubject(bSubj, lang),
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (isSel) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
+                                ExpandableSubjectChipsRow(
+                                    subjects = branchSubjects,
+                                    selectedSubject = branchMockSubject,
+                                    lang = lang,
+                                    tagPrefix = "branch_subject",
+                                    useFlowLayout = true,
+                                    useTertiaryAccent = true,
+                                    chipCornerRadiusDp = 14,
+                                    horizontalSpacingDp = 8,
+                                    onSelectSubject = { viewModel.selectBranchMockSubject(it) }
+                                )
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -468,7 +458,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(if (isPreset) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface)
-                                                .clickable { viewModel.setCustomTimerDuration(preset) }
+                                                .clickable {
+                                                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                                    viewModel.setCustomTimerDuration(preset)
+                                                }
                                                 .padding(vertical = 6.dp)
                                                 .testTag("timer_brans_preset_$preset"),
                                             contentAlignment = Alignment.Center
@@ -524,7 +517,7 @@ fun TimerScreen(viewModel: StudyViewModel) {
             if (isRunning || isPaused) {
                 Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
                 val baseLabel = if (isDenemeMode) TranslationHelper.localizeDenemeOption(denemeType, lang)
-                else TranslationHelper.localizeSubject(timerSubject, lang)
+                else TranslationHelper.localizeSubject(timerSubject, lang, userTrack)
                 val fullLabel = if (timerExamStage.isNotBlank() && !isDenemeMode) "$baseLabel • $timerExamStage" else baseLabel
                 TimerCountdownRing(
                     remainingSecondsFlow = viewModel.timerRemainingSeconds,
@@ -546,7 +539,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
             ) {
                 if (!isRunning && !isPaused) {
                     Button(
-                        onClick = { viewModel.startCustomTimer() },
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.CONFIRM)
+                            viewModel.startCustomTimer()
+                        },
                         enabled = canStartTimer,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -567,7 +563,10 @@ fun TimerScreen(viewModel: StudyViewModel) {
                     }
                 } else if (isRunning) {
                     Button(
-                        onClick = { viewModel.pauseCustomTimer() },
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            viewModel.pauseCustomTimer()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -589,41 +588,58 @@ fun TimerScreen(viewModel: StudyViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick = { viewModel.startCustomTimer() },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                viewModel.startCustomTimer()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
                                 .testTag("timer_resume_btn"),
                             shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                TranslationHelper.getTranslation("btn_continue", lang),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                text = TranslationHelper.getTranslation("btn_continue", lang),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Button(
-                            onClick = { viewModel.finishCustomTimerEarly() },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                viewModel.finishCustomTimerEarly()
+                            },
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.1f)
                                 .height(50.dp)
                                 .testTag("timer_end_btn"),
                             shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null)
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                TranslationHelper.getTranslation("btn_end", lang),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                text = TranslationHelper.getTranslation("btn_end", lang),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.resetCustomTimer() },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                viewModel.resetCustomTimer()
+                            },
                             modifier = Modifier
                                 .size(50.dp)
                                 .testTag("timer_delete_btn"),

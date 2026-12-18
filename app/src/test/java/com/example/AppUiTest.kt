@@ -9,11 +9,15 @@ import android.graphics.Color
 import android.media.AudioManager
 import android.os.Looper
 import android.widget.Toast
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -24,6 +28,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeRight
@@ -83,6 +89,38 @@ class AppUiTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @org.junit.Before
+    fun resetGlobalSingletons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+        ActiveTimerManager.resetPomodoro(context)
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        Shadows.shadowOf(audioManager).setIsMusicActive(false)
+        val db = AppDatabase.getDatabase(context)
+        runBlocking {
+            db.studySessionDao().clearAllSessions()
+            db.dailyNoteDao().clearAllNotes()
+            db.customTimerDao().clearAllTimers()
+        }
+        val prefs = UserPreferences(context)
+        prefs.savedBooksJson = "[]"
+        prefs.includeBooksInSync = true
+        prefs.lastManualAgendaSaveDateStr = ""
+        prefs.lastReportedWeekKey = ""
+        prefs.lastReportedMonthKey = ""
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        val appPrefs = UserPreferences(vm.getApplication())
+        appPrefs.savedBooksJson = "[]"
+        appPrefs.includeBooksInSync = true
+        appPrefs.lastManualAgendaSaveDateStr = ""
+        appPrefs.lastReportedWeekKey = ""
+        appPrefs.lastReportedMonthKey = ""
+        composeTestRule.runOnUiThread {
+            vm.refreshPreferencesState()
+        }
+    }
 
     private fun completeOnboarding(name: String = "Ali", track: String = "Sayısal", target: String = "YKS") {
         composeTestRule.runOnUiThread {
@@ -397,7 +435,11 @@ class AppUiTest {
         AppActionLogger.logError(context, "TIMER", "CustomSecretException")
 
         val report = AppActionLogger.buildPrivacySafeReport(context)
-        assertTrue(report.contains("DIAG_TOKEN_V1"))
+        assertTrue(report.contains("BEGIN ENCRYPTED DIAGNOSTIC PACKET"))
+        assertTrue(report.contains("Android"))
+        assertTrue(report.contains("GNU GPLv3"))
+        assertFalse(report.contains("DIAG_TOKEN_V1"))
+        assertFalse(report.contains("Kişisel veriler"))
         assertFalse(report.contains("GizliKullaniciAdi123"))
         assertFalse(report.contains("9876"))
         assertFalse(report.contains("Matematik"))
@@ -847,6 +889,8 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("timer_brans_deneme_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("branch_subject_TYT Türkçe").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("branch_subject_Paragraf").performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("timer_stage_AYT").performScrollTo().performClick()
@@ -907,7 +951,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         scrollVerticalListToTag("settings_about_card")
-        composeTestRule.onNodeWithText("Sürüm 0.0.7").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sürüm 0.0.8").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Tüm Verileri Sil", ignoreCase = true).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("settings_clear_data")).fetchSemanticsNodes().size)
 
@@ -957,13 +1001,39 @@ class AppUiTest {
         assertEquals(45, calAg.get(Calendar.MINUTE))
 
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = UserPreferences(context)
+        prefs.isMotivationNotificationEnabled = false
+        prefs.isAgendaReminderEnabled = false
+        prefs.lastManualAgendaSaveDateStr = ""
+
         val receiver = DailyReminderReceiver()
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val initialCount = Shadows.shadowOf(nm).allNotifications.size
+
+        // Default OFF suppresses both reminders
+        receiver.onReceive(context, Intent(NotificationHelper.ACTION_DAILY_MOTIVATION))
+        receiver.onReceive(context, Intent(NotificationHelper.ACTION_DAILY_AGENDA_REMINDER))
+        assertEquals(initialCount, Shadows.shadowOf(nm).allNotifications.size)
+
+        // Enabling sends both when not manually logged today
+        prefs.isMotivationNotificationEnabled = true
+        prefs.isAgendaReminderEnabled = true
         receiver.onReceive(context, Intent(NotificationHelper.ACTION_DAILY_MOTIVATION))
         receiver.onReceive(context, Intent(NotificationHelper.ACTION_DAILY_AGENDA_REMINDER))
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val posted = Shadows.shadowOf(nm).allNotifications
-        assertTrue(posted.size >= 2)
+        val afterEnabled = Shadows.shadowOf(nm).allNotifications
+        assertTrue(afterEnabled.size >= initialCount + 2)
+
+        // Manual save today suppresses evening agenda reminder
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        prefs.lastManualAgendaSaveDateStr = todayStr
+        val countBeforeSuppressed = Shadows.shadowOf(nm).allNotifications.size
+        receiver.onReceive(context, Intent(NotificationHelper.ACTION_DAILY_AGENDA_REMINDER))
+        assertEquals(countBeforeSuppressed, Shadows.shadowOf(nm).allNotifications.size)
+
+        prefs.isMotivationNotificationEnabled = false
+        prefs.isAgendaReminderEnabled = false
+        prefs.lastManualAgendaSaveDateStr = ""
     }
 
     @Test
@@ -1776,7 +1846,7 @@ class AppUiTest {
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
     fun `applicationId is com alierdemsenol baslayalim and standardized labels have no emojis firar or dnd`() {
         assertEquals("com.alierdemsenol.baslayalim", BuildConfig.APPLICATION_ID)
-        assertEquals("0.0.7", BuildConfig.VERSION_NAME)
+        assertEquals("0.0.8", BuildConfig.VERSION_NAME)
 
         val forbidden = listOf("firar", "acil durum", "aynen devam", "rahatsız etmeyin", "rahatsiz etmeyin")
         val allTextKeys = listOf(
@@ -1830,6 +1900,7 @@ class AppUiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = AppDatabase.getDatabase(context)
         db.studySessionDao().clearAllSessions()
+        db.dailyNoteDao().clearAllNotes()
         ActiveTimerManager.resetStopwatch(context)
 
         completeOnboarding("Efe", "Sayısal", "YKS")
@@ -1923,13 +1994,11 @@ class AppUiTest {
 
         composeTestRule.onNodeWithTag("stopwatch_save_btn").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("sw_before_lap_Matematik").performClick()
-        composeTestRule.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
-                .and(androidx.compose.ui.test.hasAnyAncestor(hasTestTag("stopwatch_karisik_after_lap_section")))
-        ).performScrollToNode(hasTestTag("sw_after_lap_Fizik"))
+        composeTestRule.onNodeWithTag("stopwatch_save_stage_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_karisik_before_lap_section").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sw_before_lap_Matematik").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("sw_after_lap_Fizik").performClick()
+        composeTestRule.onNodeWithTag("sw_after_lap_Fizik").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").performClick()
         composeTestRule.waitForIdle()
@@ -1978,12 +2047,16 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dark_focus_media_controls").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dark_focus_media_prev").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_prev").assertIsDisplayed().assertHasNoClickAction()
         composeTestRule.onNodeWithTag("dark_focus_media_play_pause").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dark_focus_media_next").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dark_focus_media_next").assertIsDisplayed().assertHasNoClickAction()
 
-        // Tapping media controls dispatches key without exiting focus lock
-        composeTestRule.onNodeWithTag("dark_focus_media_next").performClick()
+        // Sliding center knob skips tracks and tapping center pauses/resumes without exiting focus lock
+        composeTestRule.onNodeWithTag("dark_focus_media_play_pause").performTouchInput {
+            swipeRight()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_focus_media_play_pause").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
 
@@ -2561,4 +2634,717 @@ class AppUiTest {
         scrollVerticalListToTag("stats_notes_toggle")
         composeTestRule.onNodeWithText("Gün Sonu Notları (1)").assertIsDisplayed()
     }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `focus mode keeps music controls at top and frameless digital clock below counter with center drag gesture`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        Shadows.shadowOf(audioManager).setIsMusicActive(true)
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+        completeOnboarding("Arya", "Sayısal", "YKS")
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+
+        try {
+            composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+            composeTestRule.onNodeWithTag("stopwatch_subject_Matematik").performClick()
+            composeTestRule.onNodeWithTag("stopwatch_start_btn").performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("stopwatch_focus_lock_btn").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(5_500L)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("dark_focus_overlay").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("dark_focus_digital_clock").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("dark_focus_media_controls").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("dark_focus_media_play_pause").assertIsDisplayed()
+
+            val mediaBounds = composeTestRule.onNodeWithTag("dark_focus_media_controls").fetchSemanticsNode().boundsInRoot
+            val timeBounds = composeTestRule.onNodeWithTag("dark_focus_time_text").fetchSemanticsNode().boundsInRoot
+            val clockBounds = composeTestRule.onNodeWithTag("dark_focus_digital_clock").fetchSemanticsNode().boundsInRoot
+            assertTrue(mediaBounds.bottom <= timeBounds.top + 1f)
+            assertTrue(timeBounds.bottom <= clockBounds.top + 1f)
+
+            // Spring drag left/right on center button completes smoothly without error
+            composeTestRule.onNodeWithTag("dark_focus_media_play_pause").performTouchInput {
+                swipeRight()
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("dark_focus_media_play_pause").assertIsDisplayed()
+        } finally {
+            composeTestRule.runOnUiThread { vm.clearFocusLock() }
+            Shadows.shadowOf(audioManager).setIsMusicActive(false)
+            ActiveTimerManager.resetStopwatch(context)
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `comma separated books parse into distinct entries and paused stopwatch renders Sonlandir cleanly`() {
+        assertEquals(
+            listOf("Bilgi Sarmal", "3D Yayınları", "Orijinal"),
+            SavedBookHelper.parseBookNames("Bilgi Sarmal, 3D Yayınları , Orijinal")
+        )
+        val saved = SavedBookHelper.upsertBook(
+            emptyList(),
+            "Bilgi Sarmal, 3D",
+            "TYT",
+            "Matematik",
+            500L
+        )
+        assertEquals(2, saved.size)
+        assertEquals(listOf("3D", "Bilgi Sarmal"), saved.map { it.bookName })
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ActiveTimerManager.resetStopwatch(context)
+        completeOnboarding("Ece", "Sayısal", "YKS")
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+        composeTestRule.onNodeWithTag("stopwatch_subject_Matematik").performClick()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_pause_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("stopwatch_save_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sonlandır").assertIsDisplayed()
+        ActiveTimerManager.resetStopwatch(context)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `turkish and math arrows group Paragraf Problem Geometri across stopwatch pomodoro timer and agenda`(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        db.dailyNoteDao().clearAllNotes()
+        ActiveTimerManager.resetStopwatch(context)
+        ActiveTimerManager.resetCustomTimer(context)
+        ActiveTimerManager.resetPomodoro(context)
+
+        completeOnboarding("Bora", "Sayısal", "YKS")
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+
+        // 1. Stopwatch: Paragraf sits behind TYT Türkçe toggle
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("stopwatch_subject_Paragraf")).fetchSemanticsNodes().size)
+        composeTestRule.onNodeWithTag("stopwatch_subject_TYT Türkçe").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_subject_Paragraf").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Paragraf", vm.stopwatchSubject.value)
+
+        // 2. Pomodoro: TYT Türkçe & Matematik arrows work
+        composeTestRule.onNodeWithTag("nav_tab_timer_hub").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_hub_tab_1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_subject_TYT Türkçe").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomo_subject_Paragraf").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Paragraf", vm.selectedSubject.value)
+
+        // 3. Countdown Timer: TYT Türkçe expands Paragraf
+        composeTestRule.onNodeWithTag("timer_hub_tab_0").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_subject_TYT Türkçe").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timer_subject_Paragraf").assertIsDisplayed()
+
+        // 4. Agenda: both quick chip toggle AND summary bullet accordion for Turkish/Paragraf
+        composeTestRule.onNodeWithTag("nav_tab_main").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_ajandam_card")
+        composeTestRule.onNodeWithTag("dashboard_ajandam_card").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_turkish_chip_toggle").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_turkish_chips_row").assertIsDisplayed()
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        composeTestRule.runOnUiThread {
+            vm.saveAgendaEntry(
+                dateStr = todayStr,
+                studyDurationMinutes = 60,
+                subjectBullets = listOf(
+                    AgendaSubjectBullet("TYT Türkçe", "Dil Bilgisi", AgendaSubjectBullet.STUDY_TYPE_PRACTICE, testCount = 2, examStage = "TYT"),
+                    AgendaSubjectBullet("Paragraf", "Ana Düşünce", AgendaSubjectBullet.STUDY_TYPE_PRACTICE, testCount = 3, examStage = "TYT")
+                ),
+                noteText = "Türkçe blok",
+                showToast = false
+            )
+        }
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onAllNodes(hasTestTag("agenda_turkish_group_toggle")).fetchSemanticsNodes().isNotEmpty()
+        }
+        scrollVerticalListToTag("agenda_turkish_group_toggle")
+        composeTestRule.onNodeWithTag("agenda_turkish_group_toggle").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("2 kayıt • 5 Test", substring = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_turkish_group_toggle").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Ana Düşünce").performScrollTo().assertIsDisplayed()
+        Unit
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `onboarding and settings notification toggles start off and manual agenda save records date`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = UserPreferences(context)
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        composeTestRule.runOnUiThread {
+            vm.resetProfileAndOnboarding()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("onboarding_notifications_card")
+        composeTestRule.onNodeWithTag("onboarding_notifications_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_motivation_notif_switch").assertIsOff()
+        composeTestRule.onNodeWithTag("onboarding_agenda_notif_switch").assertIsOff()
+
+        // Finish onboarding leaving notifications OFF
+        composeTestRule.runOnUiThread {
+            vm.saveUserProfile("Nehir", "Sayısal", "YKS", role = UserPreferences.ROLE_STUDENT)
+        }
+        composeTestRule.waitForIdle()
+        assertFalse(vm.isMotivationNotificationEnabled.value)
+        assertFalse(vm.isAgendaReminderEnabled.value)
+
+        // Settings also displays both switches OFF initially, and toggling ON persists
+        composeTestRule.onNodeWithTag("dashboard_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Ayarlar").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("settings_notifications_card")
+        composeTestRule.onNodeWithTag("settings_notifications_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_motivation_notif_switch").assertIsOff()
+        composeTestRule.onNodeWithTag("settings_agenda_notif_switch").assertIsOff()
+
+        composeTestRule.runOnUiThread {
+            vm.setMotivationNotificationEnabled(true)
+            vm.setAgendaReminderEnabled(true)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_motivation_notif_switch").assertIsOn()
+        composeTestRule.onNodeWithTag("settings_agenda_notif_switch").assertIsOn()
+
+        // Toggling off and saving manual agenda entry for today records lastManualAgendaSaveDateStr
+        composeTestRule.runOnUiThread {
+            vm.setMotivationNotificationEnabled(false)
+            vm.setAgendaReminderEnabled(false)
+        }
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        composeTestRule.runOnUiThread {
+            vm.saveAgendaEntry(
+                dateStr = todayStr,
+                studyDurationMinutes = 30,
+                subjectBullets = emptyList(),
+                noteText = "Bugün tamam",
+                isBulletAutoSave = false
+            )
+        }
+        composeTestRule.waitForIdle()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(todayStr, UserPreferences(vm.getApplication()).lastManualAgendaSaveDateStr)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `agenda overflow menu opens two shelf bookshelf with accurate counts no spine titles and add edit delete`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        runBlocking {
+            db.studySessionDao().clearAllSessions()
+            db.dailyNoteDao().clearAllNotes()
+        }
+        UserPreferences(vm.getApplication()).savedBooksJson = "[]"
+        UserPreferences(context).savedBooksJson = "[]"
+
+        completeOnboarding("Zeynep", "Sayısal", "YKS")
+        composeTestRule.runOnUiThread {
+            vm.refreshPreferencesState()
+        }
+        composeTestRule.waitForIdle()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        scrollVerticalListToTag("dashboard_ajandam_card")
+        composeTestRule.onNodeWithTag("dashboard_ajandam_card").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("agenda_more_menu_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_menu_bookshelf").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("bookshelf_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bookshelf_tyt_shelf").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bookshelf_ayt_shelf").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bookshelf_tyt_count").assertTextEquals("0 Kitap")
+        composeTestRule.onNodeWithTag("bookshelf_ayt_count").assertTextEquals("0 Kitap")
+
+        // Add two comma-separated TYT books from 3-dot overflow menu
+        composeTestRule.onNodeWithTag("bookshelf_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_add_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_add_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bookshelf_add_name_input").performTextInput("345 TYT, Orijinal")
+        composeTestRule.onNodeWithTag("bookshelf_confirm_add_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("bookshelf_tyt_count").assertTextEquals("2 Kitap")
+        // Verify book titles are NOT rendered directly on the spines while inspector is idle
+        assertEquals(0, composeTestRule.onAllNodesWithText("345 TYT").fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodesWithText("Orijinal").fetchSemanticsNodes().size)
+
+        // Tap first book spine -> inspector displays title with zero edit button; drag upward to inspector to edit
+        composeTestRule.onNodeWithTag("bookshelf_book_tyt_0").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_inspector_book_name").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("bookshelf_inspector_edit_btn")).fetchSemanticsNodes().size)
+
+        val bookBounds = composeTestRule.onNodeWithTag("bookshelf_book_tyt_0").fetchSemanticsNode().boundsInRoot
+        val inspectorBounds = composeTestRule.onNodeWithTag("bookshelf_inspector_area").fetchSemanticsNode().boundsInRoot
+        val dyToInspector = inspectorBounds.center.y - bookBounds.center.y
+        composeTestRule.onNodeWithTag("bookshelf_book_tyt_0").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -45f))
+            moveBy(Offset(0f, dyToInspector + 45f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        // Edit dialog deletes one book cleanly
+        composeTestRule.onNodeWithTag("bookshelf_edit_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bookshelf_delete_book_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_tyt_count").assertTextEquals("1 Kitap")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `home shows bookshelf below agenda and swiping quote demotes below stats until next day`() {
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        completeOnboarding("Elif", "Sayısal", "YKS")
+
+        scrollVerticalListToTag("dashboard_quote_card")
+        val initialQuoteBounds = composeTestRule.onNodeWithTag("dashboard_quote_card").fetchSemanticsNode().boundsInRoot
+        val ajandaInitialBounds = composeTestRule.onNodeWithTag("dashboard_ajandam_card").fetchSemanticsNode().boundsInRoot
+        assertTrue(initialQuoteBounds.bottom <= ajandaInitialBounds.top + 1f)
+
+        scrollVerticalListToTag("dashboard_stats_card")
+        val ajandaBounds = composeTestRule.onNodeWithTag("dashboard_ajandam_card").fetchSemanticsNode().boundsInRoot
+        val bookshelfBounds = composeTestRule.onNodeWithTag("dashboard_bookshelf_card").fetchSemanticsNode().boundsInRoot
+        val statsBounds = composeTestRule.onNodeWithTag("dashboard_stats_card").fetchSemanticsNode().boundsInRoot
+        assertTrue(ajandaBounds.bottom <= bookshelfBounds.top + 1f)
+        assertTrue(bookshelfBounds.bottom <= statsBounds.top + 1f)
+
+        scrollVerticalListToTag("dashboard_quote_card")
+        composeTestRule.onNodeWithTag("dashboard_quote_card").performTouchInput {
+            swipeRight()
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(vm.isTodayQuoteDemoted.value)
+
+        scrollVerticalListToTag("dashboard_quote_card")
+        val demotedQuoteBounds = composeTestRule.onNodeWithTag("dashboard_quote_card").fetchSemanticsNode().boundsInRoot
+        val statsBoundsAfter = composeTestRule.onNodeWithTag("dashboard_stats_card").fetchSemanticsNode().boundsInRoot
+        assertTrue(demotedQuoteBounds.top >= statsBoundsAfter.bottom - 1f)
+
+        // New day restores quote to top automatically
+        composeTestRule.runOnUiThread {
+            UserPreferences(vm.getApplication()).quoteDemotedDateStr = "2020-01-01"
+            vm.refreshPreferencesState()
+        }
+        composeTestRule.waitForIdle()
+        assertFalse(vm.isTodayQuoteDemoted.value)
+
+        scrollVerticalListToTag("dashboard_bookshelf_card")
+        composeTestRule.onNodeWithTag("dashboard_bookshelf_card").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_screen").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `notification times are configurable in onboarding and settings and reflected in scheduler`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        composeTestRule.runOnUiThread {
+            vm.resetProfileAndOnboarding()
+        }
+        composeTestRule.waitForIdle()
+
+        // Navigate from Step 0 to Step 2 where notification setup resides
+        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Step 2 shows configurable Motivation (06:00) and Agenda (22:45) time pills
+        composeTestRule.onNodeWithTag("onboarding_motivation_time_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("06:00").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_agenda_time_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("22:45").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread {
+            vm.setMotivationNotificationTime(7, 15)
+            vm.setAgendaReminderTime(21, 30)
+        }
+        composeTestRule.waitForIdle()
+
+        val motTrigger = NotificationHelper.computeNextDailyTriggerMillis(7, 15, System.currentTimeMillis())
+        val motCal = Calendar.getInstance().apply { timeInMillis = motTrigger }
+        assertEquals(7, motCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(15, motCal.get(Calendar.MINUTE))
+
+        val agTrigger = NotificationHelper.computeNextDailyTriggerMillis(21, 30, System.currentTimeMillis())
+        val agCal = Calendar.getInstance().apply { timeInMillis = agTrigger }
+        assertEquals(21, agCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, agCal.get(Calendar.MINUTE))
+
+        completeOnboarding("Kerem", "Sayısal", "YKS")
+        composeTestRule.onNodeWithTag("dashboard_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Ayarlar").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("settings_motivation_time_btn")
+        composeTestRule.onNodeWithTag("settings_motivation_time_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithText("07:15").assertIsDisplayed()
+        scrollVerticalListToTag("settings_agenda_time_btn")
+        composeTestRule.onNodeWithTag("settings_agenda_time_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithText("21:30").assertIsDisplayed()
+        assertEquals(7, UserPreferences(vm.getApplication()).motivationNotifHour)
+        assertEquals(30, UserPreferences(vm.getApplication()).agendaNotifMinute)
+        assertEquals(7, vm.motivationNotifHour.value)
+        assertEquals(30, vm.agendaNotifMinute.value)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `bookshelf supports LGS KPSS stages branch clustering publisher field and overflow slider`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        UserPreferences(vm.getApplication()).savedBooksJson = "[]"
+        UserPreferences(context).savedBooksJson = "[]"
+
+        // Branch clustering groups same subjects adjacent regardless of insertion order
+        val clustered = SavedBookHelper.sortBooksByBranch(
+            listOf(
+                SavedBookEntry("3D Fizik", "TYT", "TYT Fizik", publisher = "3D"),
+                SavedBookEntry("Orijinal Mat", "TYT", "TYT Matematik", publisher = "Orijinal"),
+                SavedBookEntry("Palme Fizik", "TYT", "TYT Fizik", publisher = "Palme"),
+                SavedBookEntry("345 Mat", "TYT", "TYT Matematik", publisher = "ÜçDörtBeş")
+            )
+        )
+        assertEquals(listOf("Orijinal Mat", "345 Mat", "3D Fizik", "Palme Fizik"), clustered.map { it.bookName })
+
+        // Verify Sayısal track localizes TYT Türkçe -> Türkçe everywhere
+        assertEquals("Türkçe", TranslationHelper.localizeSubject("TYT Türkçe", "TR", "Sayısal"))
+        assertEquals("Turkish", TranslationHelper.localizeSubject("TYT Türkçe", "EN", "Sayısal"))
+        assertEquals("TYT Türkçe", TranslationHelper.localizeSubject("TYT Türkçe", "TR", "Eşit Ağırlık"))
+
+        completeOnboarding("Mert", "Sayısal", "YKS")
+        // Verify Stopwatch TYT Türkçe displays "Türkçe" for Sayısal while keeping Paragraf arrow
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Türkçe").assertIsDisplayed()
+
+        // Switch exam target to LGS and open Bookshelf
+        composeTestRule.runOnUiThread {
+            vm.saveUserProfile("Mert", "LGS Genel", "LGS")
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_tab_main").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_bookshelf_card")
+        composeTestRule.onNodeWithTag("dashboard_bookshelf_card").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("LGS Sözel Rafı").assertIsDisplayed()
+        composeTestRule.onNodeWithText("LGS Sayısal Rafı").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("bookshelf_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_add_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_add_name_input").performTextInput("LGS Master")
+        composeTestRule.onNodeWithTag("bookshelf_publisher_input").performTextInput("Okyanus")
+        composeTestRule.onNodeWithTag("bookshelf_confirm_add_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("bookshelf_book_tyt_0").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_inspector_book_name").assertTextEquals("Okyanus LGS Master")
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("bookshelf_inspector_publisher")).fetchSemanticsNodes().size)
+
+        // Switch to KPSS and verify GY-GK / ALAN shelves
+        composeTestRule.runOnUiThread {
+            vm.saveUserProfile("Mert", "KPSS Genel", "KPSS")
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Genel Yetenek - Genel Kültür").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Eğitim & Alan Rafı").assertIsDisplayed()
+
+        // Overflowing YKS shelf displays bottom horizontal rail slider
+        composeTestRule.runOnUiThread {
+            vm.saveUserProfile("Mert", "Sayısal", "YKS")
+            repeat(15) { i ->
+                vm.addBookToLibrary("Kitap $i", "TYT", "TYT Matematik", "Yayın $i")
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_tyt_scroll_slider").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `stopwatch save menu supports publisher topic tests and questions with unified publisher book title`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        completeOnboarding("Emre", "Sayısal", "YKS")
+
+        composeTestRule.onNodeWithTag("nav_tab_stopwatch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_stage_TYT").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_subject_Matematik").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_start_btn").performClick()
+        Thread.sleep(80)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_pause_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stopwatch_save_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("stopwatch_save_stage_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").assertIsEnabled()
+        composeTestRule.onNodeWithTag("stopwatch_publisher_input").performScrollTo().performTextInput("345")
+        composeTestRule.onNodeWithTag("stopwatch_single_book_input").performScrollTo().performTextInput("TYT Matematik")
+        composeTestRule.onNodeWithTag("stopwatch_review_topic_input").performScrollTo().performTextInput("Türev")
+        composeTestRule.onNodeWithTag("stopwatch_test_count_input").performScrollTo().performTextInput("2")
+        composeTestRule.onNodeWithTag("stopwatch_question_count_input").performScrollTo().performTextInput("45")
+        composeTestRule.onNodeWithTag("stopwatch_confirm_save_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(
+            "Save dialog should close after clicking confirm!",
+            0,
+            composeTestRule.onAllNodes(hasTestTag("stopwatch_save_stage_dialog")).fetchSemanticsNodes().size
+        )
+
+        val rawBooksJson = UserPreferences(vm.getApplication()).savedBooksJson
+        val savedBooks = SavedBookHelper.decodeList(rawBooksJson)
+        assertTrue(
+            "Expected 345 + TYT Matematik in raw=$rawBooksJson vmBooks=${vm.savedBooks.value}",
+            savedBooks.any { it.publisher == "345" && it.bookName == "TYT Matematik" && it.displayFullTitle() == "345 TYT Matematik" }
+        )
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val note = runBlocking { AppDatabase.getDatabase(context).dailyNoteDao().getNoteForDateOnce(todayStr) }
+        assertNotNull(note)
+        val bullets = note!!.getSubjectBullets()
+        assertTrue(bullets.any {
+            it.sourceBook == "345 TYT Matematik" &&
+                it.topic == "Türev" &&
+                it.testCount == 2 &&
+                it.totalQuestions == 45
+        })
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `bookshelf overflow sync toggle and drag completion moves book to student completed statistics`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        completeOnboarding("Zeynep", "Sayısal", "YKS")
+
+        composeTestRule.runOnUiThread {
+            vm.addBookToLibrary("Paragraf Soru Bankası", "TYT", "Paragraf", "Bilgi Sarmal")
+        }
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("dashboard_bookshelf_card")
+        composeTestRule.onNodeWithTag("dashboard_bookshelf_card").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("bookshelf_tyt_count").assertTextEquals("1 Kitap")
+        composeTestRule.onNodeWithTag("bookshelf_complete_drop_zone").assertIsDisplayed()
+
+        // Toggle sync books off via 3-dot overflow menu -> backup omits savedBooksJson
+        composeTestRule.onNodeWithTag("bookshelf_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_sync_toggle_menu_item").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(UserPreferences(vm.getApplication()).includeBooksInSync)
+        val syncJsonWithoutBooks = runBlocking {
+            BackupHelper.createBackupJson(
+                context = vm.getApplication(),
+                sessions = emptyList(),
+                customTimers = emptyList(),
+                dailyNotes = emptyList(),
+                includeBooks = UserPreferences(vm.getApplication()).includeBooksInSync
+            )
+        }
+        assertFalse(syncJsonWithoutBooks.contains("Paragraf Soru Bankası"))
+
+        // Select book and tap completion box -> moves out of active shelf into Completed Books
+        composeTestRule.onNodeWithTag("bookshelf_book_tyt_0").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_inspector_book_name").assertTextEquals("Bilgi Sarmal Paragraf Soru Bankası")
+        composeTestRule.onNodeWithTag("bookshelf_complete_drop_zone").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("bookshelf_tyt_count").assertTextEquals("0 Kitap")
+
+        // Open Student Detailed Statistics and verify Bitirilen Kitaplar card displays unified publisher + book name
+        composeTestRule.onNodeWithTag("bookshelf_back_btn").performClick()
+        composeTestRule.waitForIdle()
+        scrollVerticalListToTag("dashboard_stats_card")
+        composeTestRule.onNodeWithTag("dashboard_stats_card").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("stats_completed_books_card")
+        composeTestRule.onNodeWithTag("stats_completed_books_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bilgi Sarmal Paragraf Soru Bankası").assertIsDisplayed()
+        scrollVerticalListToTag("stats_license_footer")
+        composeTestRule.onNodeWithTag("stats_license_footer").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `parent dashboard simplifies metrics hides motivation notifications and uses gun kaldi for msu`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = UserPreferences(context)
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+
+        // Seed student notes & sessions then capture student snapshot
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        runBlocking {
+            val db = AppDatabase.getDatabase(context)
+            db.studySessionDao().insertSession(
+                StudySession(
+                    subject = "TYT Matematik",
+                    durationSeconds = 3600,
+                    sessionType = "KRONOMETRE",
+                    examStage = "TYT",
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+            db.dailyNoteDao().insertOrUpdateNote(
+                DailyNote(
+                    dateStr = todayStr,
+                    noteText = "Güzel geçti",
+                    studyDurationMinutes = 60,
+                    subjectBulletsJson = DailyNote.encodeBullets(
+                        listOf(
+                            AgendaSubjectBullet(
+                                subject = "TYT Matematik",
+                                topic = "Fonksiyonlar",
+                                studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                                testCount = 3,
+                                totalQuestions = 60,
+                                examStage = "TYT"
+                            )
+                        )
+                    )
+                )
+            )
+            val snapJson = BackupHelper.createStudentSnapshotJson(vm.getApplication(), "OgrenciTel", "Deniz")
+            val savedSnap = BackupHelper.saveParentStudentSnapshot(vm.getApplication(), snapJson)
+            assertNotNull(savedSnap)
+        }
+
+        // Parent role blocks Daily Motivation notification trigger
+        prefs.userRole = UserPreferences.ROLE_PARENT
+        prefs.isMotivationNotificationEnabled = true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val beforeParentNotifCount = Shadows.shadowOf(nm).allNotifications.size
+        DailyReminderReceiver().onReceive(context, Intent(NotificationHelper.ACTION_DAILY_MOTIVATION))
+        assertEquals(beforeParentNotifCount, Shadows.shadowOf(nm).allNotifications.size)
+
+        // Parent exam countdown never renders Şafak for MSÜ
+        val msuParentText = ExamWidgetUpdater.formatCountdownText("MSÜ 2027", 96L, isTr = true, isParent = true)
+        assertEquals("96 gün kaldı", msuParentText)
+        assertFalse(msuParentText.contains("Şafak"))
+
+        composeTestRule.runOnUiThread {
+            vm.saveUserProfile("Ayşe", "Sayısal", "YKS", role = UserPreferences.ROLE_PARENT)
+            vm.refreshPreferencesState()
+        }
+        composeTestRule.waitForIdle()
+
+        // Verify waiting text is "Öğrenci bekleniyor" and pd_stage_breakdown does not exist
+        assertNotNull("Parent snapshot should be loaded in ViewModel", vm.parentSnapshot.value)
+        composeTestRule.onNodeWithTag("parent_dashboard_screen").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("pd_stage_breakdown")).fetchSemanticsNodes().size)
+        assertTrue(TranslationHelper.getTranslation("parent_wifi_listen_active", "TR") == "Öğrenci bekleniyor")
+
+        // Student agenda starts expanded by default and displays daily per-subject question counts
+        if (composeTestRule.onAllNodes(hasTestTag("parent_agenda_daily_questions_$todayStr")).fetchSemanticsNodes().isEmpty()) {
+            if (composeTestRule.onAllNodes(hasTestTag("parent_agenda_toggle")).fetchSemanticsNodes().isEmpty()) {
+                scrollVerticalListToTag("parent_agenda_toggle")
+            }
+            composeTestRule.onNodeWithTag("parent_agenda_toggle").performClick()
+            composeTestRule.waitForIdle()
+        }
+        scrollVerticalListToTag("parent_agenda_daily_questions_$todayStr")
+        composeTestRule.onNodeWithTag("parent_agenda_daily_questions_$todayStr").assertIsDisplayed()
+        composeTestRule.onNodeWithText("TYT Matematik: 60 Soru").assertIsDisplayed()
+
+        // Verify Parent Settings hides daily notification card
+        composeTestRule.onNodeWithTag("parent_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("parent_settings_menu").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("settings_notifications_card")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `settings bug report dialog shows privacy notice github issues link and hides filename`() {
+        completeOnboarding("Can", "Sayısal", "YKS")
+        composeTestRule.onNodeWithTag("dashboard_more_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Ayarlar").performClick()
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("about_version_text")
+        repeat(7) {
+            composeTestRule.onNodeWithTag("about_version_text").performClick()
+        }
+        composeTestRule.waitForIdle()
+
+        scrollVerticalListToTag("bug_report_btn")
+        composeTestRule.onNodeWithTag("bug_report_btn").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodes(hasTestTag("bug_report_github_btn")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.onNodeWithText(TranslationHelper.getTranslation("bug_report_privacy_note", "TR")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bug_report_github_btn").performScrollTo().assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("diag_report_", substring = true).fetchSemanticsNodes().size)
+    }
 }
+

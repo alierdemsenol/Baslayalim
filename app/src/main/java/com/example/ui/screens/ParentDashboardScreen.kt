@@ -43,8 +43,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,8 +56,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.Whatshot
@@ -71,7 +67,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -127,7 +122,6 @@ fun ParentDashboardScreen(
 
     val parentSnapshot by viewModel.parentSnapshot.collectAsState()
     val parentStats by viewModel.parentStats.collectAsState()
-    val parentWeeklyStats by viewModel.parentWeeklyStats.collectAsState()
     val discoveredPeers by viewModel.discoveredPeers.collectAsState()
     val lanTransferStatus by viewModel.lanTransferStatus.collectAsState()
 
@@ -135,7 +129,6 @@ fun ParentDashboardScreen(
     val myHardware = remember { LocalSyncHelper.getDeviceBrandAndModel() }
     var showMenu by remember { mutableStateOf(false) }
     var showLegacyDialog by remember { mutableStateOf(false) }
-    var selectedStageFilter by remember { mutableStateOf("ALL") }
     var isAgendaExpanded by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
@@ -327,7 +320,8 @@ fun ParentDashboardScreen(
                                     text = ExamWidgetUpdater.formatCountdownText(
                                         examTitleOrKey = currentExam.first,
                                         daysRemaining = currentExam.second,
-                                        isTr = lang == "TR"
+                                        isTr = lang == "TR",
+                                        isParent = true
                                     ),
                                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -538,18 +532,8 @@ fun ParentDashboardScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ParentMiniKpi(
-                                    label = TranslationHelper.getTranslation("stats_weekly_badge", lang),
-                                    value = formatMins(parentWeeklyStats.totalAllTimeMinutes),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ParentMiniKpi(
                                     label = TranslationHelper.getTranslation("stats_total_time", lang),
                                     value = formatMins(parentStats.totalAllTimeMinutes),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ParentMiniKpi(
-                                    label = TranslationHelper.getTranslation("stats_total_tests", lang),
-                                    value = "${parentStats.totalTestsSolved}",
                                     modifier = Modifier.weight(1f)
                                 )
                                 ParentMiniKpi(
@@ -557,116 +541,6 @@ fun ParentDashboardScreen(
                                     value = "${parentStats.totalDenemesSolved}",
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-                        }
-                    }
-                }
-
-                // TYT / AYT / YDT Stage Breakdown & Filter
-                item(key = "pd_stage_breakdown") {
-                    val stageOptions = remember(activeTrack, lang) {
-                        val second = if (activeTrack.equals("Dil", ignoreCase = true)) "YDT" else "AYT"
-                        listOf(
-                            "ALL" to TranslationHelper.getTranslation("stats_filter_all", lang),
-                            "TYT" to "TYT",
-                            second to second,
-                            "GENEL" to TranslationHelper.getTranslation("stage_general", lang)
-                        )
-                    }
-                    val filteredTime = remember(parentStats.timeBySubjectAndStage, selectedStageFilter) {
-                        if (selectedStageFilter == "ALL") parentStats.timeBySubjectAndStage
-                        else parentStats.timeBySubjectAndStage.filter { it.examStage == selectedStageFilter }
-                    }
-                    val filteredPractice = remember(parentStats.practiceBySubjectAndStage, selectedStageFilter) {
-                        if (selectedStageFilter == "ALL") parentStats.practiceBySubjectAndStage
-                        else parentStats.practiceBySubjectAndStage.filter { it.examStage == selectedStageFilter }
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.PieChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = TranslationHelper.getTranslation("stats_stage_breakdown_title", lang),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(stageOptions, key = { it.first }) { (code, label) ->
-                                    val isSel = selectedStageFilter == code
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                                            .clickable { selectedStageFilter = code }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            if (filteredTime.isNotEmpty()) {
-                                val maxSec = filteredTime.maxOf { it.totalSeconds }.toFloat().coerceAtLeast(1f)
-                                filteredTime.take(8).forEach { st ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "[${st.examStage}] ${TranslationHelper.localizeSubject(st.subject, lang)}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = formatMins((st.totalSeconds / 60L).toInt()),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    LinearProgressIndicator(
-                                        progress = { (st.totalSeconds / maxSec).coerceIn(0.04f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
-                                    )
-                                }
-                            }
-                            if (filteredPractice.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Quiz, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = TranslationHelper.getTranslation("stats_practice_by_subject", lang),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                                filteredPractice.take(8).forEach { ps ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "[${ps.examStage}] ${TranslationHelper.localizeSubject(ps.subject, lang)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "${ps.totalTests} ${TranslationHelper.getTranslation("agenda_test_unit", lang)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.tertiary
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -707,7 +581,7 @@ fun ParentDashboardScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "$dateStr • ${b.trialType.ifBlank { b.examStage }} • ${TranslationHelper.localizeSubject(b.subject, lang)}",
+                                                text = "$dateStr • ${b.trialType.ifBlank { b.examStage }} • ${TranslationHelper.localizeSubject(b.subject, lang, snap.userTrack)}",
                                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                             )
                                             Text(
@@ -734,7 +608,8 @@ fun ParentDashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { isAgendaExpanded = !isAgendaExpanded },
+                            .clickable { isAgendaExpanded = !isAgendaExpanded }
+                            .testTag("parent_agenda_toggle"),
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
@@ -789,11 +664,53 @@ fun ParentDashboardScreen(
                                         )
                                     }
                                 }
+                                val questionsBySubject = remember(bullets) {
+                                    val map = linkedMapOf<String, Int>()
+                                    bullets.forEach { b ->
+                                        if (b.subject.isNotBlank() && b.totalQuestions > 0) {
+                                            val canon = TranslationHelper.canonicalSubject(b.subject)
+                                            map[canon] = (map[canon] ?: 0) + b.totalQuestions
+                                        }
+                                    }
+                                    map.entries.toList()
+                                }
+                                if (questionsBySubject.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("parent_agenda_daily_questions_${note.dateStr}"),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        questionsBySubject.forEach { (subj, qCount) ->
+                                            val qFmt = String.format(
+                                                Locale.US,
+                                                TranslationHelper.getTranslation("parent_daily_questions_fmt", lang),
+                                                qCount
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${TranslationHelper.localizeSubject(subj, lang, snap.userTrack)}: $qFmt",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 bullets.forEach { b ->
                                     val st = if (b.examStage.isNotBlank()) "[${b.examStage}] " else ""
+                                    val qSuffix = if (b.totalQuestions > 0) {
+                                        " • ${String.format(Locale.US, TranslationHelper.getTranslation("parent_daily_questions_fmt", lang), b.totalQuestions)}"
+                                    } else ""
                                     val bk = if (b.sourceBook.isNotBlank()) " • ${b.sourceBook}" else ""
                                     Text(
-                                        text = "• $st${TranslationHelper.localizeSubject(b.subject, lang)}: ${b.topic}$bk",
+                                        text = "• $st${TranslationHelper.localizeSubject(b.subject, lang, snap.userTrack)}: ${b.topic}$qSuffix$bk",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )

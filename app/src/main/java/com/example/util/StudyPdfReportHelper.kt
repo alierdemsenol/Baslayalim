@@ -121,6 +121,12 @@ object StudyPdfReportHelper {
         fun ensureSpace(neededHeight: Float) {
             if (y + neededHeight > PAGE_HEIGHT - MARGIN) {
                 canvas.drawText(
+                    "Başlayalım • GNU GPLv3",
+                    MARGIN,
+                    PAGE_HEIGHT - 16f,
+                    mutedPaint
+                )
+                canvas.drawText(
                     if (isTr) "Sayfa $pageNumber" else "Page $pageNumber",
                     PAGE_WIDTH - MARGIN - 45f,
                     PAGE_HEIGHT - 16f,
@@ -217,12 +223,12 @@ object StudyPdfReportHelper {
                 TranslationHelper.getTranslation("stats_record_none", data.lang)
             }
             val topTimeVal = data.stats.topSubjectByTime?.let {
-                val locSubj = TranslationHelper.localizeSubject(it.subject, data.lang)
+                val locSubj = TranslationHelper.localizeSubject(it.subject, data.lang, data.userTrack)
                 val mins = (it.totalSeconds / 60L).toInt().coerceAtLeast(1)
                 "$locSubj • ${formatMinutes(mins)}"
             } ?: TranslationHelper.getTranslation("stats_record_none", data.lang)
             val topTestsVal = data.stats.topSubjectByTests?.let {
-                val locSubj = TranslationHelper.localizeSubject(it.subject, data.lang)
+                val locSubj = TranslationHelper.localizeSubject(it.subject, data.lang, data.userTrack)
                 val testsTxt = String.format(Locale.US, TranslationHelper.getTranslation("stats_tests_fmt", data.lang), it.totalTests)
                 "$locSubj • $testsTxt"
             } ?: TranslationHelper.getTranslation("stats_record_none", data.lang)
@@ -275,7 +281,7 @@ object StudyPdfReportHelper {
             data.stats.timeBySubjectAndStage.take(25).forEach { stat ->
                 ensureSpace(24f)
                 val mins = (stat.totalSeconds / 60L).toInt()
-                val label = "[${stat.examStage}] ${TranslationHelper.localizeSubject(stat.subject, data.lang)}"
+                val label = "[${stat.examStage}] ${TranslationHelper.localizeSubject(stat.subject, data.lang, data.userTrack)}"
                 canvas.drawText(label, MARGIN, y + 10f, bodyBoldPaint)
                 val valText = formatMinutes(mins)
                 canvas.drawText(valText, PAGE_WIDTH - MARGIN - bodyPaint.measureText(valText), y + 10f, bodyPaint)
@@ -301,7 +307,7 @@ object StudyPdfReportHelper {
             data.stats.practiceBySubjectAndStage.take(25).forEach { st ->
                 ensureSpace(16f)
                 val stagePrefix = if (st.examStage.isNotBlank()) "[${st.examStage}] " else ""
-                val subj = TranslationHelper.localizeSubject(st.subject, data.lang)
+                val subj = TranslationHelper.localizeSubject(st.subject, data.lang, data.userTrack)
                 canvas.drawText("$stagePrefix$subj", MARGIN + 4f, y + 11f, bodyPaint)
                 val testText = String.format(
                     Locale.US,
@@ -332,7 +338,7 @@ object StudyPdfReportHelper {
             denemeBullets.take(30).forEach { (dateStr, b) ->
                 ensureSpace(16f)
                 val netStr = String.format(Locale.US, "%.2f", b.computeNet())
-                val subj = TranslationHelper.localizeSubject(b.subject, data.lang)
+                val subj = TranslationHelper.localizeSubject(b.subject, data.lang, data.userTrack)
                 val line = "$dateStr • [${b.trialType}] $subj: ${b.correctCount}D ${b.wrongCount}Y / ${b.totalQuestions}S -> $netStr Net"
                 canvas.drawText(line, MARGIN + 4f, y + 11f, bodyPaint)
                 y += 16f
@@ -361,7 +367,7 @@ object StudyPdfReportHelper {
                 note.getSubjectBullets().take(6).forEach { b ->
                     ensureSpace(15f)
                     val bookPart = if (b.sourceBook.isNotBlank()) " [${b.sourceBook}]" else ""
-                    val bulletTxt = "• ${TranslationHelper.localizeSubject(b.subject, data.lang)}: ${b.topic}$bookPart"
+                    val bulletTxt = "• ${TranslationHelper.localizeSubject(b.subject, data.lang, data.userTrack)}: ${b.topic}$bookPart"
                     canvas.drawText(trimToWidth(bulletTxt, bodyPaint, CONTENT_WIDTH - 12f), MARGIN + 10f, y + 10f, bodyPaint)
                     y += 14f
                 }
@@ -375,6 +381,12 @@ object StudyPdfReportHelper {
             }
         }
 
+        canvas.drawText(
+            "Başlayalım • GNU GPLv3",
+            MARGIN,
+            PAGE_HEIGHT - 16f,
+            mutedPaint
+        )
         canvas.drawText(
             if (isTr) "Sayfa $pageNumber" else "Page $pageNumber",
             PAGE_WIDTH - MARGIN - 45f,
@@ -461,17 +473,18 @@ object StudyPdfReportHelper {
             lines += "${TranslationHelper.getTranslation("stats_best_day", data.lang)}: ${data.stats.bestDayMinutes}m (${data.stats.bestDayDateStr})"
         }
         data.stats.topSubjectByTime?.let { topT ->
-            lines += "${TranslationHelper.getTranslation("stats_longest_subject", data.lang)}: ${TranslationHelper.localizeSubject(topT.subject, data.lang)} (${topT.totalSeconds / 60L}m)"
+            lines += "${TranslationHelper.getTranslation("stats_longest_subject", data.lang)}: ${TranslationHelper.localizeSubject(topT.subject, data.lang, data.userTrack)} (${topT.totalSeconds / 60L}m)"
         }
         data.stats.topSubjectByTests?.let { topQ ->
-            lines += "${TranslationHelper.getTranslation("stats_most_tests_subject", data.lang)}: ${TranslationHelper.localizeSubject(topQ.subject, data.lang)} (${topQ.totalTests} test)"
+            lines += "${TranslationHelper.getTranslation("stats_most_tests_subject", data.lang)}: ${TranslationHelper.localizeSubject(topQ.subject, data.lang, data.userTrack)} (${topQ.totalTests} test)"
         }
         data.stats.timeBySubjectAndStage.take(12).forEach { st ->
-            lines += "[${st.examStage}] ${TranslationHelper.localizeSubject(st.subject, data.lang)}: ${st.totalSeconds / 60L}m"
+            lines += "[${st.examStage}] ${TranslationHelper.localizeSubject(st.subject, data.lang, data.userTrack)}: ${st.totalSeconds / 60L}m"
         }
         data.stats.practiceBySubjectAndStage.take(12).forEach { pr ->
-            lines += "[${pr.examStage}] ${TranslationHelper.localizeSubject(pr.subject, data.lang)}: ${pr.totalTests} test"
+            lines += "[${pr.examStage}] ${TranslationHelper.localizeSubject(pr.subject, data.lang, data.userTrack)}: ${pr.totalTests} test"
         }
+        lines += "Baslayalim - GNU GPLv3"
 
         val streamContent = buildString {
             append("BT\n/F1 11 Tf\n36 790 Td\n16 TL\n")

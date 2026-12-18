@@ -155,13 +155,27 @@ object AppActionLogger {
         }
 
         val errCount = rawEvents.count { it.contains(":X") }
+        val deviceBrand = LocalSyncHelper.getDeviceBrandOnly()
+        val deviceModel = LocalSyncHelper.getDeviceModelOnly().ifBlank { Build.DEVICE.orEmpty().trim() }
+        val deviceHwLabel = if (deviceModel.isNotBlank() && !deviceModel.equals(deviceBrand, ignoreCase = true)) {
+            "$deviceBrand $deviceModel"
+        } else {
+            deviceBrand
+        }
+        val androidRelease = Build.VERSION.RELEASE.orEmpty().ifBlank { "unknown" }
+        val buildDisplay = Build.DISPLAY.orEmpty().take(36).ifBlank { "unknown" }
+        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+
         val payloadObj = JSONObject().apply {
-            put("fmt", 1)
+            put("fmt", 2)
             put("ver", BuildConfig.VERSION_NAME)
             put("vc", BuildConfig.VERSION_CODE)
+            put("brand", deviceBrand)
+            put("model", deviceModel)
+            put("os", androidRelease)
             put("sdk", Build.VERSION.SDK_INT)
-            put("os", Build.VERSION.RELEASE)
-            put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown")
+            put("bld", buildDisplay)
+            put("abi", primaryAbi)
             put("ts", System.currentTimeMillis() / 1000L)
             put("errCount", errCount)
             val arr = JSONArray()
@@ -173,21 +187,18 @@ object AppActionLogger {
 
         val sb = StringBuilder()
         sb.appendLine("----------------------------------------------------")
-        sb.appendLine(if (isTr) "TANILAMA HATA RAPORU" else "DIAGNOSTIC BUG REPORT")
+        sb.appendLine(if (isTr) "BAŞLAYALIM • TANILAMA HATA RAPORU" else "BAŞLAYALIM • DIAGNOSTIC BUG REPORT")
+        sb.appendLine("Başlayalım • GNU GPLv3")
         sb.appendLine("----------------------------------------------------")
-        sb.appendLine(
-            if (isTr) {
-                "Gizlilik ve Guvenlik: Bu rapor kisisel verilerinizi, calisma gecmisinizi, ajanda kayitlarinizi ve uygulama ici yapiyi acik etmez. Yalnizca gelistiricinin cozebilecegi kodlanmis sistem tanilama paketi icerir."
-            } else {
-                "Privacy & Security: This report exposes neither your personal study/agenda data nor internal app architecture. It contains only a developer-decodable diagnostic packet."
-            }
-        )
+        sb.appendLine("${if (isTr) "Tarih" else "Date"}: $nowStr | ${if (isTr) "Sürüm" else "Version"}: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) | Err: $errCount")
+        sb.appendLine("${if (isTr) "Cihaz" else "Device"}: $deviceHwLabel | Android $androidRelease (API ${Build.VERSION.SDK_INT}) | ABI: $primaryAbi")
+        sb.appendLine("${if (isTr) "Derleme" else "Build"}: $buildDisplay")
         sb.appendLine()
-        sb.appendLine("Tarih/Time: $nowStr | Ver: ${BuildConfig.VERSION_NAME} | SDK: ${Build.VERSION.SDK_INT} | Err: $errCount")
-        sb.appendLine()
-        sb.appendLine("-----BEGIN DIAG_TOKEN_V1-----")
+        sb.appendLine(if (isTr) "Şifrelenmiş Tanılama Paketi:" else "Encrypted Diagnostic Packet:")
+        sb.appendLine("-----BEGIN ENCRYPTED DIAGNOSTIC PACKET-----")
         encodedToken.chunked(64).forEach { sb.appendLine(it) }
-        sb.appendLine("-----END DIAG_TOKEN_V1-----")
+        sb.appendLine("-----END ENCRYPTED DIAGNOSTIC PACKET-----")
+        sb.appendLine("Lisans / License: GNU General Public License v3.0 (GNU GPLv3)")
         return sb.toString()
     }
 

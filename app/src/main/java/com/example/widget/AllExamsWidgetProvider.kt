@@ -122,7 +122,12 @@ class AllExamsWidgetProvider : AppWidgetProvider() {
                     views.setInt(row.bgId, "setColorFilter", palette.rowBackgroundColor)
                     views.setTextViewText(row.titleId, item.title)
                     views.setTextColor(row.titleId, palette.onSurfaceColor)
-                    val badge = ExamWidgetUpdater.formatCountdownText(item.title, item.daysRemaining, isTr)
+                    val badge = ExamWidgetUpdater.formatCountdownText(
+                        item.title,
+                        item.daysRemaining,
+                        isTr,
+                        isParent = prefs.userRole == UserPreferences.ROLE_PARENT
+                    )
                     views.setTextViewText(row.daysId, badge)
                     views.setTextColor(row.daysId, palette.primaryColor)
                 } else {

@@ -228,9 +228,9 @@ object NotificationHelper {
                 val isTr = Locale.getDefault().language.equals("tr", ignoreCase = true)
                 val name = if (isTr) "Günlük Motivasyon ve Ajanda Hatırlatıcısı" else "Daily Motivation & Agenda Reminders"
                 val desc = if (isTr) {
-                    "Her gün saat 06:00'da motivasyon sözü ve 22:45'te ajanda hatırlatması gönderir."
+                    "Belirlenen saatlerde günlük motivasyon sözü ve ajanda hatırlatması gönderir."
                 } else {
-                    "Sends daily motivational quote at 06:00 and agenda reminder at 22:45."
+                    "Sends daily motivational quotes and agenda reminders at your chosen times."
                 }
                 val channel = NotificationChannel(
                     DAILY_CHANNEL_ID,
@@ -309,10 +309,10 @@ object NotificationHelper {
             val appCtx = context.applicationContext
             createDailyReminderChannel(appCtx)
             val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+            val prefs = com.example.data.preferences.UserPreferences(appCtx)
             val now = System.currentTimeMillis()
 
-            // 1. Morning 06:00 Motivation Quote
-            val morningTrigger = computeNextDailyTriggerMillis(6, 0, now)
+            // 1. Daily Motivation Quote
             val morningIntent = Intent(appCtx, com.example.service.DailyReminderReceiver::class.java).apply {
                 action = ACTION_DAILY_MOTIVATION
             }
@@ -322,10 +322,20 @@ object NotificationHelper {
                 morningIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            scheduleAllowWhileIdle(alarmManager, morningTrigger, morningPi)
+            val allowMotivation = prefs.isMotivationNotificationEnabled &&
+                prefs.userRole != com.example.data.preferences.UserPreferences.ROLE_PARENT
+            if (allowMotivation) {
+                val morningTrigger = computeNextDailyTriggerMillis(
+                    prefs.motivationNotifHour,
+                    prefs.motivationNotifMinute,
+                    now
+                )
+                scheduleAllowWhileIdle(alarmManager, morningTrigger, morningPi)
+            } else {
+                alarmManager.cancel(morningPi)
+            }
 
-            // 2. Evening 22:45 Agenda Reminder
-            val eveningTrigger = computeNextDailyTriggerMillis(22, 45, now)
+            // 2. Evening Agenda Reminder
             val eveningIntent = Intent(appCtx, com.example.service.DailyReminderReceiver::class.java).apply {
                 action = ACTION_DAILY_AGENDA_REMINDER
             }
@@ -335,7 +345,16 @@ object NotificationHelper {
                 eveningIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            scheduleAllowWhileIdle(alarmManager, eveningTrigger, eveningPi)
+            if (prefs.isAgendaReminderEnabled) {
+                val eveningTrigger = computeNextDailyTriggerMillis(
+                    prefs.agendaNotifHour,
+                    prefs.agendaNotifMinute,
+                    now
+                )
+                scheduleAllowWhileIdle(alarmManager, eveningTrigger, eveningPi)
+            } else {
+                alarmManager.cancel(eveningPi)
+            }
         } catch (t: Throwable) {
             Log.e("NotificationHelper", "Error scheduling daily reminders: ${t.message}")
         }

@@ -41,12 +41,13 @@ object BackupHelper {
         context: Context,
         sessions: List<StudySession>,
         customTimers: List<CustomTimer>,
-        dailyNotes: List<DailyNote> = emptyList()
+        dailyNotes: List<DailyNote> = emptyList(),
+        includeBooks: Boolean = true
     ): String = withContext(Dispatchers.IO) {
         val prefs = UserPreferences(context)
         val root = JSONObject()
 
-        root.put("version", 8)
+        root.put("version", 9)
         root.put("userName", prefs.userName)
         root.put("userTrack", prefs.userTrack)
         root.put("examTarget", prefs.examTarget)
@@ -64,7 +65,9 @@ object BackupHelper {
         root.put("syncKey", prefs.syncKey)
         root.put("ydtLanguage", prefs.ydtLanguage)
         root.put("isParentPairingEnabled", prefs.isParentPairingEnabled)
-        root.put("savedBooksJson", prefs.savedBooksJson)
+        if (includeBooks) {
+            root.put("savedBooksJson", prefs.savedBooksJson)
+        }
         root.put("deviceBrand", LocalSyncHelper.getDeviceBrandOnly())
         root.put("deviceModel", LocalSyncHelper.getDeviceModelOnly())
 
@@ -257,9 +260,7 @@ object BackupHelper {
                 )
                 var mergedBooks = com.example.data.model.SavedBookHelper.decodeList(prefs.savedBooksJson)
                 incomingBooks.forEach { b ->
-                    mergedBooks = com.example.data.model.SavedBookHelper.upsertBook(
-                        mergedBooks, b.bookName, b.examStage, b.subject, b.lastUsedAt
-                    )
+                    mergedBooks = com.example.data.model.SavedBookHelper.mergeBookEntry(mergedBooks, b)
                 }
                 prefs.savedBooksJson = com.example.data.model.SavedBookHelper.encodeList(mergedBooks)
             }
@@ -454,7 +455,13 @@ object BackupHelper {
         val freshSessions = db.studySessionDao().getAllSessionsOnce()
         val freshTimers = db.customTimerDao().getAllTimersOnce()
         val freshNotes = db.dailyNoteDao().getAllNotesOnce()
-        val raw = createBackupJson(context, freshSessions, freshTimers, freshNotes)
+        val raw = createBackupJson(
+            context = context,
+            sessions = freshSessions,
+            customTimers = freshTimers,
+            dailyNotes = freshNotes,
+            includeBooks = UserPreferences(context).includeBooksInSync
+        )
         val obj = JSONObject(raw)
         obj.put("payloadType", "PARENT_SNAPSHOT_V1")
         obj.put("studentBrand", senderBrand)

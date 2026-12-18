@@ -36,7 +36,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,6 +61,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -119,6 +123,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -138,7 +143,9 @@ import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.PomodoroState
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppActionLogger
+import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -194,12 +201,14 @@ fun YKSAppShell(
     var selectedTabItem by remember { mutableIntStateOf(initialTab) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var isAgendaOpen by remember { mutableStateOf(false) }
+    var isBookshelfOpen by remember { mutableStateOf(false) }
     var isStatsOpen by remember { mutableStateOf(false) }
     var isParentPairingOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(userRole, isParentPairingEnabled) {
         if (userRole == UserPreferences.ROLE_PARENT) {
             isAgendaOpen = false
+            isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
         } else if (!isParentPairingEnabled) {
@@ -214,6 +223,7 @@ fun YKSAppShell(
         ) {
             lastHandledAgendaTrigger = openAgendaTrigger
             isSettingsOpen = false
+            isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
             isAgendaOpen = true
@@ -234,6 +244,7 @@ fun YKSAppShell(
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { bottomTabs.size })
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    val view = LocalView.current
 
     var lastHandledStopwatchTrigger by remember { mutableIntStateOf(if (initialOpenStopwatch) -1 else openStopwatchTrigger) }
     LaunchedEffect(openStopwatchTrigger, initialOpenStopwatch, isOnboarded, userRole) {
@@ -243,6 +254,7 @@ fun YKSAppShell(
             lastHandledStopwatchTrigger = openStopwatchTrigger
             isSettingsOpen = false
             isAgendaOpen = false
+            isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
             selectedTabItem = 2
@@ -260,7 +272,7 @@ fun YKSAppShell(
 
     val isLockActive = isOnboarded &&
         userRole == UserPreferences.ROLE_STUDENT &&
-        !isSettingsOpen && !isAgendaOpen && !isStatsOpen && !isParentPairingOpen &&
+        !isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen &&
         when (focusLockedTarget) {
             FocusModeTarget.TIMER -> selectedTabItem == 1 && (timerIsRunning || timerIsPaused)
             FocusModeTarget.POMODORO -> selectedTabItem == 1 && (
@@ -412,10 +424,11 @@ fun YKSAppShell(
                 }
             }
         } else {
-            BackHandler(enabled = !showDarkFocusOverlay && (isSettingsOpen || isAgendaOpen || isStatsOpen || isParentPairingOpen)) {
+            BackHandler(enabled = !showDarkFocusOverlay && (isSettingsOpen || isAgendaOpen || isBookshelfOpen || isStatsOpen || isParentPairingOpen)) {
                 when {
                     isSettingsOpen -> isSettingsOpen = false
                     isAgendaOpen -> isAgendaOpen = false
+                    isBookshelfOpen -> isBookshelfOpen = false
                     isStatsOpen -> isStatsOpen = false
                     isParentPairingOpen -> isParentPairingOpen = false
                 }
@@ -427,7 +440,7 @@ fun YKSAppShell(
                     .then(if (showDarkFocusOverlay) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
                 val useNavigationRail = maxWidth >= 600.dp &&
-                    !isSettingsOpen && !isAgendaOpen && !isStatsOpen && !isParentPairingOpen
+                    !isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen
 
                 if (useNavigationRail) {
                     Row(
@@ -447,6 +460,7 @@ fun YKSAppShell(
                                     NavigationRailItem(
                                         selected = isSelected,
                                         onClick = {
+                                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                             selectedTabItem = index
                                             AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
                                             coroutineScope.launch {
@@ -503,6 +517,10 @@ fun YKSAppShell(
                                             AppActionLogger.logAction(context, "NAV", "open_agenda")
                                             isAgendaOpen = true
                                         },
+                                        onNavigateToBookshelf = {
+                                            AppActionLogger.logAction(context, "NAV", "open_bookshelf")
+                                            isBookshelfOpen = true
+                                        },
                                         onNavigateToStats = {
                                             AppActionLogger.logAction(context, "NAV", "open_stats")
                                             isStatsOpen = true
@@ -525,7 +543,7 @@ fun YKSAppShell(
                     Scaffold(
                         contentWindowInsets = WindowInsets.safeDrawing,
                         bottomBar = {
-                            if (!isSettingsOpen && !isAgendaOpen && !isStatsOpen && !isParentPairingOpen && !showDarkFocusOverlay) {
+                            if (!isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen && !showDarkFocusOverlay) {
                                 NavigationBar(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                     tonalElevation = 2.dp
@@ -536,6 +554,7 @@ fun YKSAppShell(
                                         NavigationBarItem(
                                             selected = isSelected,
                                             onClick = {
+                                                performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                                 selectedTabItem = index
                                                 AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
                                                 coroutineScope.launch {
@@ -580,6 +599,12 @@ fun YKSAppShell(
                                         onBack = { isAgendaOpen = false }
                                     )
                                 }
+                                isBookshelfOpen -> {
+                                    BookshelfScreen(
+                                        viewModel = viewModel,
+                                        onBack = { isBookshelfOpen = false }
+                                    )
+                                }
                                 isStatsOpen -> {
                                     StatisticsScreen(
                                         viewModel = viewModel,
@@ -615,6 +640,10 @@ fun YKSAppShell(
                                                 onNavigateToAgenda = {
                                                     AppActionLogger.logAction(context, "NAV", "open_agenda")
                                                     isAgendaOpen = true
+                                                },
+                                                onNavigateToBookshelf = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_bookshelf")
+                                                    isBookshelfOpen = true
                                                 },
                                                 onNavigateToStats = {
                                                     AppActionLogger.logAction(context, "NAV", "open_stats")
@@ -665,11 +694,13 @@ private fun DarkFocusFullscreenOverlay(
     onDismiss: () -> Unit
 ) {
     val lang by viewModel.userLanguage.collectAsState()
+    val userTrack by viewModel.userTrack.collectAsState()
     val interactionSource = remember { MutableInteractionSource() }
-    // 0 = pure black with zero buttons; 1 = Lock button revealed on tap; 2 = Slide-to-unlock slider visible
+    // 0 = pure black with zero unlock buttons; 1 = Lock button revealed on tap; 2 = Slide-to-unlock slider visible
     var unlockUiStage by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
+    val view = LocalView.current
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -699,16 +730,41 @@ private fun DarkFocusFullscreenOverlay(
 
     BackHandler(enabled = true) {
         if (unlockUiStage == 0) {
+            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
             unlockUiStage = 1
         }
+    }
+
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val knobOffsetX = remember { Animatable(0f) }
+    val triggerThresholdPx = with(density) { 20.dp.toPx() }
+    val maxKnobDragPx = with(density) { 42.dp.toPx() }
+
+    val clockCd = TranslationHelper.getTranslation("focus_digital_clock_cd", lang)
+
+    @Composable
+    fun FramelessFocusClock() {
+        Text(
+            text = currentClockText,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 2.5.sp,
+                fontSize = 20.sp
+            ),
+            color = Color.White,
+            modifier = Modifier
+                .padding(vertical = 2.dp)
+                .semantics { contentDescription = "$clockCd $currentClockText" }
+                .testTag("dark_focus_digital_clock")
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag("dark_focus_overlay"),
-        contentAlignment = Alignment.Center
+            .testTag("dark_focus_overlay")
     ) {
         Box(
             modifier = Modifier
@@ -718,384 +774,452 @@ private fun DarkFocusFullscreenOverlay(
                     indication = null,
                     onClick = {
                         if (unlockUiStage == 0) {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                             unlockUiStage = 1
                         }
                     }
                 )
         )
+
         Column(
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val clockCd = TranslationHelper.getTranslation("focus_digital_clock_cd", lang)
-            Text(
-                text = currentClockText,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp,
-                    fontSize = 22.sp
-                ),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+            // Top bar: Media controls ONLY when active (Prev/Next are strictly visual cues; only sliding center knob skips tracks, single tap toggles Play/Pause)
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF140D11))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                        RoundedCornerShape(50)
-                    )
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .semantics { contentDescription = "$clockCd $currentClockText" }
-                    .testTag("dark_focus_digital_clock")
-            )
-
-            if (isMusicActive || System.currentTimeMillis() < keepMediaControlsUntilMs) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF1D171B))
-                        .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .testTag("dark_focus_media_controls"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val visibleTint = Color.White.copy(alpha = 0.94f)
-                    IconButton(
-                        onClick = {
-                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("dark_focus_media_prev")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipPrevious,
-                            contentDescription = TranslationHelper.getTranslation("focus_media_prev", lang),
-                            tint = visibleTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                            isMusicActive = !isMusicActive
-                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-                            .testTag("dark_focus_media_play_pause")
-                    ) {
-                        Icon(
-                            imageVector = if (isMusicActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = TranslationHelper.getTranslation("focus_media_play_pause", lang),
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_NEXT)
-                            keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("dark_focus_media_next")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipNext,
-                            contentDescription = TranslationHelper.getTranslation("focus_media_next", lang),
-                            tint = visibleTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-        when (target) {
-            FocusModeTarget.TIMER -> {
-                val remainingSecs by viewModel.timerRemainingSeconds.collectAsState()
-                val totalSecs by viewModel.timerTotalSeconds.collectAsState()
-                val isDenemeMode by viewModel.isDenemeMode.collectAsState()
-                val denemeType by viewModel.denemeType.collectAsState()
-                val timerSubject by viewModel.timerSubject.collectAsState()
-                val timerStage by viewModel.timerExamStage.collectAsState()
-
-                val progress = if (totalSecs > 0) remainingSecs.toFloat() / totalSecs.toFloat() else 1f
-                val elapsedSecs = (totalSecs - remainingSecs).coerceAtLeast(0)
-
-                val h = remainingSecs / 3600
-                val m = (remainingSecs % 3600) / 60
-                val s = remainingSecs % 60
-                val timeText = if (h > 0) String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-                else String.format(Locale.US, "%02d:%02d", m, s)
-
-                val baseLabel = if (isDenemeMode) {
-                    TranslationHelper.localizeDenemeOption(denemeType, lang)
-                } else {
-                    TranslationHelper.localizeSubject(timerSubject, lang)
-                }
-                val fullLabel = if (timerStage.isNotBlank() && !isDenemeMode) "$baseLabel • $timerStage" else baseLabel
-                val ringColor = if (isDenemeMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Box(modifier = Modifier.size(230.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            progress = { 1f },
-                            modifier = Modifier.fillMaxSize(),
-                            color = Color(0xFF1F1F1F),
-                            strokeWidth = 12.dp
-                        )
-                        CircularProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxSize(),
-                            color = ringColor,
-                            strokeWidth = 12.dp
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontWeight = FontWeight.Light,
-                                    fontSize = if (h > 0) 36.sp else 46.sp
-                                ),
-                                color = Color.White,
-                                modifier = Modifier.testTag("dark_focus_time_text")
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = fullLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ringColor,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-                    FocusStatPillRow(
-                        items = listOf(
-                            "${elapsedSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("notif_sw_elapsed", lang),
-                            "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("timer_duration_label", lang)
-                        )
-                    )
-                }
-            }
-
-            FocusModeTarget.POMODORO -> {
-                val remainingSecs by viewModel.pomoRemainingSeconds.collectAsState()
-                val totalSecs by viewModel.pomoTotalSeconds.collectAsState()
-                val pomodoroState by viewModel.pomodoroState.collectAsState()
-                val pomoStage by viewModel.pomoExamStage.collectAsState()
-                val selectedSubject by viewModel.selectedSubject.collectAsState()
-                val completedBlocks by viewModel.currentSessionCompletedBlocks.collectAsState()
-                val totalWorkSecs by viewModel.currentSessionTotalWorkSeconds.collectAsState()
-
-                val progress = if (totalSecs > 0) remainingSecs.toFloat() / totalSecs.toFloat() else 1f
-                val isBreak = pomodoroState == PomodoroState.BREAKING || pomodoroState == PomodoroState.BREAK_PAUSED
-                val ringColor = if (isBreak) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-
-                val h = remainingSecs / 3600
-                val m = (remainingSecs % 3600) / 60
-                val s = remainingSecs % 60
-                val timeText = if (h > 0) String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-                else String.format(Locale.US, "%02d:%02d", m, s)
-
-                val stateKey = when (pomodoroState) {
-                    PomodoroState.IDLE -> "pomo_state_idle"
-                    PomodoroState.WORKING -> "pomo_state_working"
-                    PomodoroState.WORK_PAUSED -> "pomo_state_paused"
-                    PomodoroState.BREAKING -> "pomo_state_breaking"
-                    PomodoroState.BREAK_PAUSED -> "pomo_state_break_paused"
-                    PomodoroState.BLOCK_FINISHED_PROMPT -> "pomo_state_block_done"
-                    PomodoroState.LONG_BREAK_PROMPT -> "pomo_state_long_break"
-                    PomodoroState.SESSION_FINISHED_DAILY_STATS -> "pomo_state_finished"
-                }
-                val stageSuffix = when {
-                    pomoStage.equals("KARISIK", ignoreCase = true) -> " • ${TranslationHelper.getTranslation("stage_karisik", lang)}"
-                    pomoStage.isNotBlank() -> " • $pomoStage"
-                    else -> ""
-                }
-                val subjectDisplay = TranslationHelper.localizeSubject(selectedSubject, lang)
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Box(modifier = Modifier.size(220.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            progress = { 1f },
-                            modifier = Modifier.fillMaxSize(),
-                            color = Color(0xFF1F1F1F),
-                            strokeWidth = 10.dp
-                        )
-                        CircularProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxSize(),
-                            color = ringColor,
-                            strokeWidth = 10.dp
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontWeight = FontWeight.Light,
-                                    fontSize = if (h > 0) 36.sp else 46.sp
-                                ),
-                                color = Color.White,
-                                modifier = Modifier.testTag("dark_focus_time_text")
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = TranslationHelper.getTranslation(stateKey, lang) + stageSuffix,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.5.sp
-                                ),
-                                color = ringColor
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = subjectDisplay,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.85f)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FocusStatPillRow(
-                        items = listOf(
-                            "$completedBlocks" to TranslationHelper.getTranslation("badge_pomodoro", lang),
-                            "${totalWorkSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("stats_today_total", lang)
-                        )
-                    )
-                }
-            }
-
-            FocusModeTarget.STOPWATCH -> {
-                val elapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
-                val subject by viewModel.stopwatchSubject.collectAsState()
-                val stage by viewModel.stopwatchExamStage.collectAsState()
-                val laps by viewModel.stopwatchLaps.collectAsState()
-
-                val totalSeconds = elapsedMillis / 1000
-                val hours = totalSeconds / 3600
-                val minutes = (totalSeconds % 3600) / 60
-                val seconds = totalSeconds % 60
-                val millis = (elapsedMillis % 1000) / 10
-                val timeText = if (hours > 0) {
-                    String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
-                } else {
-                    String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, millis)
-                }
-                val badgeText = when {
-                    stage.equals("KARISIK", ignoreCase = true) -> TranslationHelper.getTranslation("stage_karisik", lang)
-                    stage.isNotBlank() -> "$stage • ${TranslationHelper.localizeSubject(subject, lang)}"
-                    else -> TranslationHelper.localizeSubject(subject, lang)
-                }
-                val lastLapStr = laps.lastOrNull()?.let { lap ->
-                    val ls = lap.lapTimeMillis / 1000
-                    String.format(Locale.US, "+%02d:%02d", ls / 60, ls % 60)
-                } ?: "--:--"
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF0E0E0E))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
-                            .padding(horizontal = 36.dp, vertical = 28.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontWeight = FontWeight.Light,
-                                fontSize = if (hours > 0) 38.sp else 48.sp
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.testTag("dark_focus_time_text")
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(22.dp))
-                    FocusStatPillRow(
-                        items = listOf(
-                            "${laps.size}" to TranslationHelper.getTranslation("stopwatch_laps_title", lang),
-                            lastLapStr to TranslationHelper.getTranslation("stopwatch_lap", lang)
-                        )
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = unlockUiStage == 1,
-            enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
-            exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 32.dp)
-        ) {
-            Button(
-                onClick = { unlockUiStage = 2 },
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("dark_focus_unlock_btn"),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF1A1A20),
-                    contentColor = Color.White
-                )
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = TranslationHelper.getTranslation("focus_unlock_tap_btn", lang),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = TranslationHelper.getTranslation("focus_unlock_tap_btn", lang),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                )
-            }
-        }
+                if (isMusicActive || System.currentTimeMillis() < keepMediaControlsUntilMs) {
+                    val dragFraction = (knobOffsetX.value / triggerThresholdPx).coerceIn(-1f, 1f)
+                    val prevActive = knobOffsetX.value <= -triggerThresholdPx
+                    val nextActive = knobOffsetX.value >= triggerThresholdPx
+                    val mediaDraggableState = rememberDraggableState { delta ->
+                        coroutineScope.launch {
+                            val nextVal = (knobOffsetX.value + delta).coerceIn(-maxKnobDragPx, maxKnobDragPx)
+                            knobOffsetX.snapTo(nextVal)
+                        }
+                    }
 
-        AnimatedVisibility(
-            visible = unlockUiStage == 2,
-            enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
-            exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 28.dp)
-        ) {
-            FocusSlideToUnlockBar(
-                labelText = TranslationHelper.getTranslation("focus_slide_to_unlock", lang),
-                onUnlocked = onDismiss
-            )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF1A1518))
+                            .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .testTag("dark_focus_media_controls"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val visibleTint = Color.White.copy(alpha = 0.94f)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("dark_focus_media_prev"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = TranslationHelper.getTranslation("focus_media_prev", lang),
+                                tint = if (prevActive) MaterialTheme.colorScheme.primary else visibleTint.copy(alpha = (0.94f - dragFraction.coerceAtLeast(0f) * 0.25f)),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(knobOffsetX.value.roundToInt(), 0) }
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f), CircleShape)
+                                .draggable(
+                                    state = mediaDraggableState,
+                                    orientation = Orientation.Horizontal,
+                                    onDragStarted = {
+                                        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                        keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                                    },
+                                    onDragStopped = {
+                                        val finalOffset = knobOffsetX.value
+                                        when {
+                                            finalOffset <= -triggerThresholdPx -> {
+                                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                                dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                                                keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                                            }
+                                            finalOffset >= triggerThresholdPx -> {
+                                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                                dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_NEXT)
+                                                keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                                            }
+                                        }
+                                        coroutineScope.launch {
+                                            knobOffsetX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium
+                                                )
+                                            )
+                                        }
+                                    }
+                                )
+                                .clickable {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    dispatchFocusMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                                    isMusicActive = !isMusicActive
+                                    keepMediaControlsUntilMs = System.currentTimeMillis() + 15_000L
+                                }
+                                .semantics {
+                                    contentDescription = TranslationHelper.getTranslation("focus_media_play_pause", lang)
+                                }
+                                .testTag("dark_focus_media_play_pause"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isMusicActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("dark_focus_media_next"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = TranslationHelper.getTranslation("focus_media_next", lang),
+                                tint = if (nextActive) MaterialTheme.colorScheme.primary else visibleTint.copy(alpha = (0.94f - (-dragFraction).coerceAtLeast(0f) * 0.25f)),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Middle flexible container: counter + frameless white digital clock directly beneath counter + stat pills
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                val availableHeight = maxHeight
+                val adaptiveRingSize = minOf(208.dp, (availableHeight - 138.dp)).coerceAtLeast(124.dp)
+
+                when (target) {
+                    FocusModeTarget.TIMER -> {
+                        val remainingSecs by viewModel.timerRemainingSeconds.collectAsState()
+                        val totalSecs by viewModel.timerTotalSeconds.collectAsState()
+                        val isDenemeMode by viewModel.isDenemeMode.collectAsState()
+                        val denemeType by viewModel.denemeType.collectAsState()
+                        val timerSubject by viewModel.timerSubject.collectAsState()
+                        val timerStage by viewModel.timerExamStage.collectAsState()
+
+                        val progress = if (totalSecs > 0) remainingSecs.toFloat() / totalSecs.toFloat() else 1f
+                        val elapsedSecs = (totalSecs - remainingSecs).coerceAtLeast(0)
+
+                        val h = remainingSecs / 3600
+                        val m = (remainingSecs % 3600) / 60
+                        val s = remainingSecs % 60
+                        val timeText = if (h > 0) String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+                        else String.format(Locale.US, "%02d:%02d", m, s)
+
+                        val baseLabel = if (isDenemeMode) {
+                            TranslationHelper.localizeDenemeOption(denemeType, lang)
+                        } else {
+                            TranslationHelper.localizeSubject(timerSubject, lang, userTrack)
+                        }
+                        val fullLabel = if (timerStage.isNotBlank() && !isDenemeMode) "$baseLabel • $timerStage" else baseLabel
+                        val ringColor = if (isDenemeMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Box(modifier = Modifier.size(adaptiveRingSize), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { 1f },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = Color(0xFF1F1F1F),
+                                    strokeWidth = 11.dp
+                                )
+                                CircularProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = ringColor,
+                                    strokeWidth = 11.dp
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Text(
+                                        text = timeText,
+                                        style = MaterialTheme.typography.displayLarge.copy(
+                                            fontWeight = FontWeight.Light,
+                                            fontSize = if (h > 0) 32.sp else 42.sp
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.testTag("dark_focus_time_text")
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = fullLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = ringColor,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FramelessFocusClock()
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            FocusStatPillRow(
+                                items = listOf(
+                                    "${elapsedSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("notif_sw_elapsed", lang),
+                                    "${totalSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("timer_duration_label", lang)
+                                )
+                            )
+                        }
+                    }
+
+                    FocusModeTarget.POMODORO -> {
+                        val remainingSecs by viewModel.pomoRemainingSeconds.collectAsState()
+                        val totalSecs by viewModel.pomoTotalSeconds.collectAsState()
+                        val pomodoroState by viewModel.pomodoroState.collectAsState()
+                        val pomoStage by viewModel.pomoExamStage.collectAsState()
+                        val selectedSubject by viewModel.selectedSubject.collectAsState()
+                        val completedBlocks by viewModel.currentSessionCompletedBlocks.collectAsState()
+                        val totalWorkSecs by viewModel.currentSessionTotalWorkSeconds.collectAsState()
+
+                        val progress = if (totalSecs > 0) remainingSecs.toFloat() / totalSecs.toFloat() else 1f
+                        val isBreak = pomodoroState == PomodoroState.BREAKING || pomodoroState == PomodoroState.BREAK_PAUSED
+                        val ringColor = if (isBreak) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+
+                        val h = remainingSecs / 3600
+                        val m = (remainingSecs % 3600) / 60
+                        val s = remainingSecs % 60
+                        val timeText = if (h > 0) String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+                        else String.format(Locale.US, "%02d:%02d", m, s)
+
+                        val stateKey = when (pomodoroState) {
+                            PomodoroState.IDLE -> "pomo_state_idle"
+                            PomodoroState.WORKING -> "pomo_state_working"
+                            PomodoroState.WORK_PAUSED -> "pomo_state_paused"
+                            PomodoroState.BREAKING -> "pomo_state_breaking"
+                            PomodoroState.BREAK_PAUSED -> "pomo_state_break_paused"
+                            PomodoroState.BLOCK_FINISHED_PROMPT -> "pomo_state_block_done"
+                            PomodoroState.LONG_BREAK_PROMPT -> "pomo_state_long_break"
+                            PomodoroState.SESSION_FINISHED_DAILY_STATS -> "pomo_state_finished"
+                        }
+                        val stageSuffix = when {
+                            pomoStage.equals("KARISIK", ignoreCase = true) -> " • ${TranslationHelper.getTranslation("stage_karisik", lang)}"
+                            pomoStage.isNotBlank() -> " • $pomoStage"
+                            else -> ""
+                        }
+                        val subjectDisplay = TranslationHelper.localizeSubject(selectedSubject, lang, userTrack)
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Box(modifier = Modifier.size(adaptiveRingSize), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { 1f },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = Color(0xFF1F1F1F),
+                                    strokeWidth = 10.dp
+                                )
+                                CircularProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = ringColor,
+                                    strokeWidth = 10.dp
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Text(
+                                        text = timeText,
+                                        style = MaterialTheme.typography.displayLarge.copy(
+                                            fontWeight = FontWeight.Light,
+                                            fontSize = if (h > 0) 32.sp else 42.sp
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.testTag("dark_focus_time_text")
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = TranslationHelper.getTranslation(stateKey, lang) + stageSuffix,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.2.sp
+                                        ),
+                                        color = ringColor,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FramelessFocusClock()
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = subjectDisplay,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FocusStatPillRow(
+                                items = listOf(
+                                    "$completedBlocks" to TranslationHelper.getTranslation("badge_pomodoro", lang),
+                                    "${totalWorkSecs / 60} ${TranslationHelper.getTranslation("min_short", lang)}" to TranslationHelper.getTranslation("stats_today_total", lang)
+                                )
+                            )
+                        }
+                    }
+
+                    FocusModeTarget.STOPWATCH -> {
+                        val elapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
+                        val subject by viewModel.stopwatchSubject.collectAsState()
+                        val stage by viewModel.stopwatchExamStage.collectAsState()
+                        val laps by viewModel.stopwatchLaps.collectAsState()
+
+                        val totalSeconds = elapsedMillis / 1000
+                        val hours = totalSeconds / 3600
+                        val minutes = (totalSeconds % 3600) / 60
+                        val seconds = totalSeconds % 60
+                        val millis = (elapsedMillis % 1000) / 10
+                        val timeText = if (hours > 0) {
+                            String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+                        } else {
+                            String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, millis)
+                        }
+                        val badgeText = when {
+                            stage.equals("KARISIK", ignoreCase = true) -> TranslationHelper.getTranslation("stage_karisik", lang)
+                            stage.isNotBlank() -> "$stage • ${TranslationHelper.localizeSubject(subject, lang, userTrack)}"
+                            else -> TranslationHelper.localizeSubject(subject, lang, userTrack)
+                        }
+                        val lastLapStr = laps.lastOrNull()?.let { lap ->
+                            val ls = lap.lapTimeMillis / 1000
+                            String.format(Locale.US, "+%02d:%02d", ls / 60, ls % 60)
+                        } ?: "--:--"
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color(0xFF0E0E0E))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
+                                    .padding(horizontal = 32.dp, vertical = 22.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = timeText,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontWeight = FontWeight.Light,
+                                        fontSize = if (hours > 0) 34.sp else 44.sp
+                                    ),
+                                    color = Color.White,
+                                    modifier = Modifier.testTag("dark_focus_time_text")
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            FramelessFocusClock()
+                            Spacer(modifier = Modifier.height(14.dp))
+                            FocusStatPillRow(
+                                items = listOf(
+                                    "${laps.size}" to TranslationHelper.getTranslation("stopwatch_laps_title", lang),
+                                    lastLapStr to TranslationHelper.getTranslation("stopwatch_lap", lang)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reserved bottom slot for Unlock Tap Button / Slide-to-Unlock Slider
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 68.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = unlockUiStage == 1,
+                    enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                    exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                ) {
+                    Button(
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            unlockUiStage = 2
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("dark_focus_unlock_btn"),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF1A1A20),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = TranslationHelper.getTranslation("focus_unlock_tap_btn", lang),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = TranslationHelper.getTranslation("focus_unlock_tap_btn", lang),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = unlockUiStage == 2,
+                    enter = if (animationsEnabled) fadeIn(animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                    exit = if (animationsEnabled) fadeOut(animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                ) {
+                    FocusSlideToUnlockBar(
+                        labelText = TranslationHelper.getTranslation("focus_slide_to_unlock", lang),
+                        onUnlocked = {
+                            performAppHaptic(view, AppHapticTone.CONFIRM)
+                            onDismiss()
+                        }
+                    )
+                }
+            }
         }
     }
 }

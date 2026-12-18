@@ -193,6 +193,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private val _savedBooks = MutableStateFlow(SavedBookHelper.decodeList(prefs.savedBooksJson))
     val savedBooks: StateFlow<List<SavedBookEntry>> = _savedBooks.asStateFlow()
 
+    private val _includeBooksInSync = MutableStateFlow(prefs.includeBooksInSync)
+    val includeBooksInSync: StateFlow<Boolean> = _includeBooksInSync.asStateFlow()
+
     private val _selectedDashboardExamIndex = MutableStateFlow(prefs.selectedDashboardExamIndex)
     val selectedDashboardExamIndex: StateFlow<Int> = _selectedDashboardExamIndex.asStateFlow()
 
@@ -213,6 +216,36 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lastReportedWeekKey = MutableStateFlow(prefs.lastReportedWeekKey)
     private val _lastReportedMonthKey = MutableStateFlow(prefs.lastReportedMonthKey)
+
+    private val _isMotivationNotificationEnabled = MutableStateFlow(prefs.isMotivationNotificationEnabled)
+    val isMotivationNotificationEnabled: StateFlow<Boolean> = _isMotivationNotificationEnabled.asStateFlow()
+
+    private val _motivationNotifHour = MutableStateFlow(prefs.motivationNotifHour)
+    val motivationNotifHour: StateFlow<Int> = _motivationNotifHour.asStateFlow()
+
+    private val _motivationNotifMinute = MutableStateFlow(prefs.motivationNotifMinute)
+    val motivationNotifMinute: StateFlow<Int> = _motivationNotifMinute.asStateFlow()
+
+    private val _isAgendaReminderEnabled = MutableStateFlow(prefs.isAgendaReminderEnabled)
+    val isAgendaReminderEnabled: StateFlow<Boolean> = _isAgendaReminderEnabled.asStateFlow()
+
+    private val _agendaNotifHour = MutableStateFlow(prefs.agendaNotifHour)
+    val agendaNotifHour: StateFlow<Int> = _agendaNotifHour.asStateFlow()
+
+    private val _agendaNotifMinute = MutableStateFlow(prefs.agendaNotifMinute)
+    val agendaNotifMinute: StateFlow<Int> = _agendaNotifMinute.asStateFlow()
+
+    private fun todayDateStr(): String = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private val _isTodayQuoteDemoted = MutableStateFlow(prefs.quoteDemotedDateStr == todayDateStr())
+    val isTodayQuoteDemoted: StateFlow<Boolean> = _isTodayQuoteDemoted.asStateFlow()
+
+    fun demoteQuoteForToday() {
+        val today = todayDateStr()
+        prefs.quoteDemotedDateStr = today
+        _isTodayQuoteDemoted.value = true
+        AppActionLogger.logAction(getApplication(), "HOME", "quote_demoted")
+    }
 
     private fun registerBatterySaverObserver(app: Application) {
         _isBatterySaverEnabled.value = powerManager?.isPowerSaveMode == true
@@ -321,6 +354,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedTransferDevices.value = SavedPeerDevice.decodeList(prefs.savedTransferDevicesJson)
         _savedParentDevices.value = SavedPeerDevice.decodeList(prefs.savedParentDevicesJson)
         _savedBooks.value = SavedBookHelper.decodeList(prefs.savedBooksJson)
+        _includeBooksInSync.value = prefs.includeBooksInSync
         _isOnboarded.value = prefs.isOnboarded
         _userLanguage.value = lang
         _isAmoledModeEnabled.value = prefs.isAmoledModeEnabled
@@ -331,6 +365,13 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _selectedMainTab.value = prefs.selectedMainTab
         _lastReportedWeekKey.value = prefs.lastReportedWeekKey
         _lastReportedMonthKey.value = prefs.lastReportedMonthKey
+        _isMotivationNotificationEnabled.value = prefs.isMotivationNotificationEnabled
+        _motivationNotifHour.value = prefs.motivationNotifHour
+        _motivationNotifMinute.value = prefs.motivationNotifMinute
+        _isAgendaReminderEnabled.value = prefs.isAgendaReminderEnabled
+        _agendaNotifHour.value = prefs.agendaNotifHour
+        _agendaNotifMinute.value = prefs.agendaNotifMinute
+        _isTodayQuoteDemoted.value = prefs.quoteDemotedDateStr == todayDateStr()
         _todayQuote.value = MotivationalQuotes.getQuoteForUsageDay(prefs.usageDaysCount, lang)
         refreshParentSnapshotFromPrefs()
         normalizeStagesAndSubjectsForProfile(prefs.userTrack, prefs.examTarget, prefs.ydtLanguage)
@@ -362,6 +403,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         val clean = if (role == UserPreferences.ROLE_PARENT) UserPreferences.ROLE_PARENT else UserPreferences.ROLE_STUDENT
         prefs.userRole = clean
         _userRole.value = clean
+        NotificationHelper.scheduleDailyReminders(getApplication())
         AppActionLogger.logAction(getApplication(), "PROFILE", "role=$clean")
         ExamWidgetUpdater.updateAllWidgets(getApplication())
     }
@@ -404,6 +446,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _userLanguage.value = UserPreferences.resolveSystemLanguage()
         _isOnboarded.value = true
 
+        NotificationHelper.scheduleDailyReminders(getApplication())
         normalizeStagesAndSubjectsForProfile(track, target, cleanYdt, forceDefaultSubject = true)
         AppActionLogger.logAction(getApplication(), "PROFILE", "save role=$cleanRole target=$target track=$track")
         ExamWidgetUpdater.updateAllWidgets(getApplication())
@@ -421,6 +464,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedTransferDevices.value = emptyList()
         _savedParentDevices.value = emptyList()
         _savedBooks.value = emptyList()
+        _includeBooksInSync.value = true
         _parentSnapshot.value = null
         _parentStats.value = DashboardStats()
         _parentWeeklyStats.value = DashboardStats()
@@ -435,6 +479,13 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _focusLockedTarget.value = null
         _lastReportedWeekKey.value = ""
         _lastReportedMonthKey.value = ""
+        _isMotivationNotificationEnabled.value = false
+        _motivationNotifHour.value = 6
+        _motivationNotifMinute.value = 0
+        _isAgendaReminderEnabled.value = false
+        _agendaNotifHour.value = 22
+        _agendaNotifMinute.value = 45
+        _isTodayQuoteDemoted.value = false
         _userLanguage.value = UserPreferences.resolveSystemLanguage()
         normalizeStagesAndSubjectsForProfile("Sayısal", "YKS", "İngilizce", forceDefaultSubject = true)
         refreshExamCountdowns()
@@ -481,22 +532,160 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         ExamWidgetUpdater.updateAllWidgets(getApplication())
     }
 
+    fun setMotivationNotificationEnabled(enabled: Boolean) {
+        prefs.isMotivationNotificationEnabled = enabled
+        _isMotivationNotificationEnabled.value = enabled
+        NotificationHelper.scheduleDailyReminders(getApplication())
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "motivation_notif=$enabled")
+    }
+
+    fun setAgendaReminderEnabled(enabled: Boolean) {
+        prefs.isAgendaReminderEnabled = enabled
+        _isAgendaReminderEnabled.value = enabled
+        NotificationHelper.scheduleDailyReminders(getApplication())
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "agenda_reminder=$enabled")
+    }
+
+    fun setMotivationNotificationTime(hour: Int, minute: Int) {
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        prefs.motivationNotifHour = safeH
+        prefs.motivationNotifMinute = safeM
+        _motivationNotifHour.value = safeH
+        _motivationNotifMinute.value = safeM
+        NotificationHelper.scheduleDailyReminders(getApplication())
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "motivation_time=${safeH}:${safeM}")
+    }
+
+    fun setAgendaReminderTime(hour: Int, minute: Int) {
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        prefs.agendaNotifHour = safeH
+        prefs.agendaNotifMinute = safeM
+        _agendaNotifHour.value = safeH
+        _agendaNotifMinute.value = safeM
+        NotificationHelper.scheduleDailyReminders(getApplication())
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "agenda_time=${safeH}:${safeM}")
+    }
+
     // ==========================================
     // 0.5 SMART BOOK MEMORY & LAN PEER SYNC
     // ==========================================
-    fun rememberSourceBook(bookName: String, examStage: String, subject: String) {
+    private fun resolveBookStage(examStage: String, subject: String): String {
+        val tr = Locale.forLanguageTag("tr")
+        val cleanStage = examStage.trim().uppercase(tr)
+        return when (_examTarget.value) {
+            "YKS" -> cleanStage
+            "LGS" -> when (cleanStage) {
+                "SÖZEL", "SOZEL" -> "SÖZEL"
+                "SAYISAL" -> "SAYISAL"
+                else -> if (SavedBookHelper.isLgsNumericalSubject(subject)) "SAYISAL" else "SÖZEL"
+            }
+            "KPSS" -> when (cleanStage) {
+                "GY-GK", "ALAN" -> cleanStage
+                else -> if (SavedBookHelper.isKpssAlanSubject(subject)) "ALAN" else "GY-GK"
+            }
+            else -> ""
+        }
+    }
+
+    fun rememberSourceBook(bookName: String, examStage: String, subject: String, publisher: String = "") {
         val cleanBook = bookName.trim()
         val cleanSubj = subject.trim()
         if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
-        val stage = if (_examTarget.value == "YKS") examStage else ""
-        val updated = SavedBookHelper.upsertBook(_savedBooks.value, cleanBook, stage, cleanSubj)
+        val stage = resolveBookStage(examStage, cleanSubj)
+        val updated = SavedBookHelper.upsertBook(_savedBooks.value, cleanBook, stage, cleanSubj, publisher = publisher)
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
     }
 
+    fun addBookToLibrary(bookNameInput: String, examStage: String, subject: String, publisher: String = "") {
+        val cleanBook = bookNameInput.trim()
+        val cleanSubj = subject.trim()
+        if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
+        val stage = resolveBookStage(examStage, cleanSubj)
+        val updated = SavedBookHelper.upsertBook(_savedBooks.value, cleanBook, stage, cleanSubj, publisher = publisher)
+        _savedBooks.value = updated
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "add")
+    }
+
+    fun updateBookInLibrary(
+        oldEntry: SavedBookEntry,
+        newBookNameInput: String,
+        newStage: String,
+        newSubject: String,
+        newPublisher: String = ""
+    ) {
+        val cleanBook = newBookNameInput.trim()
+        val cleanSubj = newSubject.trim()
+        if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
+        val stage = resolveBookStage(newStage, cleanSubj)
+        val updated = SavedBookHelper.replaceBook(
+            existing = _savedBooks.value,
+            oldEntry = oldEntry,
+            newBookNameInput = cleanBook,
+            newExamStage = stage,
+            newSubject = cleanSubj,
+            newPublisher = newPublisher.trim()
+        )
+        _savedBooks.value = updated
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "edit")
+    }
+
+    fun setIncludeBooksInSync(enabled: Boolean) {
+        prefs.includeBooksInSync = enabled
+        _includeBooksInSync.value = enabled
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "sync_books=$enabled")
+    }
+
+    fun markBookCompleted(entry: SavedBookEntry) {
+        val updated = SavedBookHelper.markCompleted(_savedBooks.value, entry, System.currentTimeMillis())
+        _savedBooks.value = updated
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+
+        val fullTitle = entry.displayFullTitle()
+        val isTr = _userLanguage.value == "TR"
+        val completionTopic = if (isTr) "Kitap bitirildi: $fullTitle" else "Book finished: $fullTitle"
+        val today = todayDateStr()
+        viewModelScope.launch {
+            repository.appendAgendaBullet(
+                dateStr = today,
+                bullet = AgendaSubjectBullet(
+                    subject = entry.subject,
+                    topic = completionTopic,
+                    studyType = AgendaSubjectBullet.STUDY_TYPE_REVIEW,
+                    testCount = 0,
+                    examStage = entry.examStage,
+                    sourceBook = fullTitle
+                )
+            )
+            ExamWidgetUpdater.updateAllWidgets(getApplication())
+        }
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "complete")
+        _toastEvent.value = String.format(Locale.US, t("bookshelf_completed_toast_fmt"), fullTitle)
+    }
+
+    fun deleteBookFromLibrary(entry: SavedBookEntry) {
+        val updated = SavedBookHelper.deleteBook(_savedBooks.value, entry)
+        _savedBooks.value = updated
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "delete")
+    }
+
     fun getSuggestedBooksFor(examStage: String, subject: String, query: String = ""): List<String> {
-        val stage = if (_examTarget.value == "YKS") examStage else ""
-        return SavedBookHelper.filterSuggestions(_savedBooks.value, stage, subject, query)
+        if (_examTarget.value == "YKS") {
+            return SavedBookHelper.filterSuggestions(_savedBooks.value, examStage, subject, query)
+        }
+        val primaryStage = resolveBookStage(examStage, subject)
+        val stageMatches = SavedBookHelper.filterSuggestions(_savedBooks.value, primaryStage, subject, query)
+        val legacyMatches = if (primaryStage.isNotBlank()) {
+            SavedBookHelper.filterSuggestions(_savedBooks.value, "", subject, query)
+        } else {
+            emptyList()
+        }
+        return (stageMatches + legacyMatches).distinct()
     }
 
     private fun backfillSavedBooksFromDatabase() {
@@ -762,7 +951,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         ydtLang: String = _ydtLanguage.value
     ): List<String> {
         if (target == "LGS") {
-            return listOf(
+            val allLgs = listOf(
                 "LGS Türkçe",
                 "LGS Paragraf",
                 "LGS Matematik",
@@ -773,9 +962,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 "LGS Din Kültürü",
                 "LGS İngilizce"
             )
+            val normLgsStage = stage.trim().uppercase(Locale.forLanguageTag("tr"))
+            return when (normLgsStage) {
+                "SÖZEL", "SOZEL" -> allLgs.filter { !SavedBookHelper.isLgsNumericalSubject(it) }
+                "SAYISAL" -> allLgs.filter { SavedBookHelper.isLgsNumericalSubject(it) }
+                else -> allLgs
+            }
         }
         if (target == "KPSS") {
-            return listOf(
+            val allKpss = listOf(
                 "KPSS Türkçe",
                 "KPSS Paragraf",
                 "KPSS Matematik",
@@ -786,6 +981,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 "KPSS Vatandaşlık & Güncel Bilgiler",
                 "KPSS Eğitim Bilimleri / Alan"
             )
+            val normKpssStage = stage.trim().uppercase(Locale.forLanguageTag("tr"))
+            return when (normKpssStage) {
+                "GY-GK" -> allKpss.filter { !SavedBookHelper.isKpssAlanSubject(it) }
+                "ALAN" -> allKpss.filter { SavedBookHelper.isKpssAlanSubject(it) }
+                else -> allKpss
+            }
         }
         val effectiveStage = normalizeStageForTrack(stage, track, target, allowMixed = true)
         if (effectiveStage == "KARISIK") {
@@ -1679,15 +1880,22 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     fun stopAndSaveStopwatch(
         examStageOverride: String? = null,
         subjectOverride: String? = null,
-        sourceBookOverride: String = ""
+        sourceBookOverride: String = "",
+        publisherOverride: String = "",
+        reviewTopicOverride: String = "",
+        testCountOverride: Int = 0,
+        questionCountOverride: Int = 0
     ) {
         val snap = ActiveTimerManager.ensureInitialized(getApplication())
         val durationSec = snap.stopwatch.currentElapsedMillis() / 1000L
         val subj = subjectOverride?.takeIf { it.isNotBlank() } ?: snap.stopwatch.subject
         val stage = examStageOverride ?: snap.stopwatch.examStage
         val cleanBook = sourceBookOverride.trim()
+        val cleanPub = publisherOverride.trim()
+        val cleanReview = reviewTopicOverride.trim()
+        val combinedBook = SavedBookHelper.formatCombinedName(cleanPub, cleanBook)
         if (cleanBook.isNotEmpty() && subj.isNotBlank()) {
-            rememberSourceBook(cleanBook, stage, subj)
+            rememberSourceBook(cleanBook, stage, subj, publisher = cleanPub)
         }
         stopwatchJob?.cancel()
         stopwatchJob = null
@@ -1699,17 +1907,48 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         ActiveTimerManager.resetStopwatch(getApplication())
 
-        if (durationSec > 0) {
+        val hasExtraDetails = testCountOverride > 0 || questionCountOverride > 0 || cleanReview.isNotEmpty()
+        if (durationSec > 0 || hasExtraDetails) {
+            val effSubj = subj.ifBlank { "Karışık" }
+            val today = todayDateStr()
             viewModelScope.launch {
-                val session = StudySession(
-                    subject = subj,
-                    durationSeconds = durationSec,
-                    sessionType = "KRONOMETRE",
-                    blocksCompleted = 1,
-                    emergencyCount = 0,
-                    examStage = stage
-                )
-                repository.insertSession(session)
+                if (durationSec > 0) {
+                    val session = StudySession(
+                        subject = effSubj,
+                        durationSeconds = durationSec,
+                        sessionType = "KRONOMETRE",
+                        blocksCompleted = 1,
+                        emergencyCount = 0,
+                        examStage = stage
+                    )
+                    repository.insertSession(session, sourceBook = combinedBook)
+                }
+                if (testCountOverride > 0 || questionCountOverride > 0) {
+                    repository.appendAgendaBullet(
+                        dateStr = today,
+                        bullet = AgendaSubjectBullet(
+                            subject = effSubj,
+                            topic = cleanReview.ifBlank { combinedBook.ifBlank { effSubj } },
+                            studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                            testCount = testCountOverride.coerceAtLeast(1),
+                            examStage = stage,
+                            sourceBook = combinedBook,
+                            totalQuestions = questionCountOverride.coerceAtLeast(0)
+                        )
+                    )
+                } else if (cleanReview.isNotEmpty()) {
+                    repository.appendAgendaBullet(
+                        dateStr = today,
+                        bullet = AgendaSubjectBullet(
+                            subject = effSubj,
+                            topic = cleanReview,
+                            studyType = AgendaSubjectBullet.STUDY_TYPE_REVIEW,
+                            testCount = 0,
+                            examStage = stage,
+                            sourceBook = combinedBook
+                        )
+                    )
+                }
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
                 AppActionLogger.logAction(getApplication(), "STOPWATCH", "saved dur=${durationSec}s")
                 _toastEvent.value = t("toast_stopwatch_saved")
@@ -1720,15 +1959,35 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     fun stopAndSaveStopwatchSegments(
         segments: List<Pair<String, Long>>,
         examStageOverride: String,
-        segmentBooks: List<String> = emptyList()
+        segmentBooks: List<String> = emptyList(),
+        segmentPublishers: List<String> = emptyList(),
+        reviewTopicOverride: String = "",
+        testCountOverride: Int = 0,
+        questionCountOverride: Int = 0
     ) {
-        val validPairs = segments.mapIndexedNotNull { idx, pair ->
-            if (pair.second > 0L) Triple(pair.first, pair.second, segmentBooks.getOrNull(idx)?.trim().orEmpty())
-            else null
+        data class SwSegmentItem(
+            val subject: String,
+            val durationSec: Long,
+            val bookName: String,
+            val publisher: String
+        ) {
+            val combinedBook: String
+                get() = SavedBookHelper.formatCombinedName(publisher, bookName)
         }
-        validPairs.forEach { (subj, _, book) ->
-            if (book.isNotEmpty() && subj.isNotBlank()) {
-                rememberSourceBook(book, examStageOverride, subj)
+
+        val validPairs = segments.mapIndexedNotNull { idx, pair ->
+            if (pair.second > 0L) {
+                SwSegmentItem(
+                    subject = pair.first,
+                    durationSec = pair.second,
+                    bookName = segmentBooks.getOrNull(idx)?.trim().orEmpty(),
+                    publisher = segmentPublishers.getOrNull(idx)?.trim().orEmpty()
+                )
+            } else null
+        }
+        validPairs.forEach { seg ->
+            if (seg.bookName.isNotEmpty() && seg.subject.isNotBlank()) {
+                rememberSourceBook(seg.bookName, examStageOverride, seg.subject, publisher = seg.publisher)
             }
         }
         stopwatchJob?.cancel()
@@ -1741,25 +2000,55 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         ActiveTimerManager.resetStopwatch(getApplication())
 
+        val cleanReview = reviewTopicOverride.trim()
         if (validPairs.isNotEmpty()) {
+            val today = todayDateStr()
             viewModelScope.launch {
                 val baseTs = System.currentTimeMillis()
                 withContext(Dispatchers.IO) {
-                    validPairs.forEachIndexed { idx, (subj, durSec, _) ->
+                    validPairs.forEachIndexed { idx, seg ->
                         val session = StudySession(
-                            subject = subj.ifBlank { "Karışık" },
-                            durationSeconds = durSec,
+                            subject = seg.subject.ifBlank { "Karışık" },
+                            durationSeconds = seg.durationSec,
                             sessionType = "KRONOMETRE",
                             blocksCompleted = 1,
                             emergencyCount = 0,
                             timestamp = baseTs + idx.toLong(),
                             examStage = examStageOverride
                         )
-                        repository.insertSession(session)
+                        repository.insertSession(session, sourceBook = seg.combinedBook)
+                    }
+                    val lastSeg = validPairs.last()
+                    val effSubj = lastSeg.subject.ifBlank { "Karışık" }
+                    if (testCountOverride > 0 || questionCountOverride > 0) {
+                        repository.appendAgendaBullet(
+                            dateStr = today,
+                            bullet = AgendaSubjectBullet(
+                                subject = effSubj,
+                                topic = cleanReview.ifBlank { lastSeg.combinedBook.ifBlank { effSubj } },
+                                studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                                testCount = testCountOverride.coerceAtLeast(1),
+                                examStage = examStageOverride,
+                                sourceBook = lastSeg.combinedBook,
+                                totalQuestions = questionCountOverride.coerceAtLeast(0)
+                            )
+                        )
+                    } else if (cleanReview.isNotEmpty()) {
+                        repository.appendAgendaBullet(
+                            dateStr = today,
+                            bullet = AgendaSubjectBullet(
+                                subject = effSubj,
+                                topic = cleanReview,
+                                studyType = AgendaSubjectBullet.STUDY_TYPE_REVIEW,
+                                testCount = 0,
+                                examStage = examStageOverride,
+                                sourceBook = lastSeg.combinedBook
+                            )
+                        )
                     }
                 }
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
-                val totalDur = validPairs.sumOf { it.second }
+                val totalDur = validPairs.sumOf { it.durationSec }
                 AppActionLogger.logAction(getApplication(), "STOPWATCH", "saved_segments count=${validPairs.size} dur=${totalDur}s")
                 _toastEvent.value = t("toast_stopwatch_saved")
             }
@@ -1876,12 +2165,16 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         showToast: Boolean = true,
         isBulletAutoSave: Boolean = false
     ) {
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (!isBulletAutoSave && dateStr == todayStr && (studyDurationMinutes > 0 || noteText.isNotBlank())) {
+            prefs.lastManualAgendaSaveDateStr = todayStr
+        }
         viewModelScope.launch {
             var updatedBooks = _savedBooks.value
             var booksChanged = false
             subjectBullets.forEach { b ->
                 if (b.sourceBook.isNotBlank() && b.subject.isNotBlank()) {
-                    val stage = if (_examTarget.value == "YKS") b.examStage else ""
+                    val stage = resolveBookStage(b.examStage, b.subject)
                     updatedBooks = SavedBookHelper.upsertBook(updatedBooks, b.sourceBook, stage, b.subject)
                     booksChanged = true
                 }
@@ -1907,6 +2200,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteNote(note: DailyNote) {
+        if (note.dateStr == prefs.lastManualAgendaSaveDateStr) {
+            prefs.lastManualAgendaSaveDateStr = ""
+        }
         viewModelScope.launch {
             repository.deleteNote(note)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
@@ -1960,6 +2256,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         noteText: String,
         mood: String
     ) {
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (dateStr == todayStr && (studyDurationMinutes > 0 || noteText.isNotBlank())) {
+            prefs.lastManualAgendaSaveDateStr = todayStr
+        }
         viewModelScope.launch {
             repository.updateDayNoteAndDuration(dateStr, studyDurationMinutes, noteText, mood)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
@@ -2047,6 +2347,14 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             _focusLockedTarget.value = null
             _lastReportedWeekKey.value = ""
             _lastReportedMonthKey.value = ""
+            _includeBooksInSync.value = true
+            _isMotivationNotificationEnabled.value = false
+            _motivationNotifHour.value = 6
+            _motivationNotifMinute.value = 0
+            _isAgendaReminderEnabled.value = false
+            _agendaNotifHour.value = 22
+            _agendaNotifMinute.value = 45
+            _isTodayQuoteDemoted.value = false
             refreshExamCountdowns()
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "DATA", "clear_all")

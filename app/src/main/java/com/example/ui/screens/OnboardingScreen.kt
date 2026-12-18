@@ -18,10 +18,15 @@
 
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +40,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -64,7 +71,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
@@ -84,6 +93,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,7 +110,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,9 +122,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.preferences.UserPreferences
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.LocalSyncHelper
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private data class GuideSlide(
     val id: String,
@@ -130,6 +146,12 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     val deviceUniqueCode by viewModel.deviceUniqueCode.collectAsState()
     val discoveredPeers by viewModel.discoveredPeers.collectAsState()
     val lanTransferStatus by viewModel.lanTransferStatus.collectAsState()
+    val isMotivationNotificationEnabled by viewModel.isMotivationNotificationEnabled.collectAsState()
+    val isAgendaReminderEnabled by viewModel.isAgendaReminderEnabled.collectAsState()
+    val motivationNotifHour by viewModel.motivationNotifHour.collectAsState()
+    val motivationNotifMinute by viewModel.motivationNotifMinute.collectAsState()
+    val agendaNotifHour by viewModel.agendaNotifHour.collectAsState()
+    val agendaNotifMinute by viewModel.agendaNotifMinute.collectAsState()
     var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome, 1 = Interactive Visual Guide, 2 = Quick Setup
 
     var nameInput by remember { mutableStateOf("") }
@@ -146,8 +168,74 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     }
 
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val myHardware = remember { LocalSyncHelper.getDeviceBrandAndModel() }
+
+    fun openOnboardingTimePicker(initialHour: Int, initialMinute: Int, onPicked: (Int, Int) -> Unit) {
+        performAppHaptic(view, AppHapticTone.KEY_TAP)
+        TimePickerDialog(
+            context,
+            { _, hourOfDay, minute ->
+                performAppHaptic(view, AppHapticTone.CONFIRM)
+                onPicked(hourOfDay, minute)
+            },
+            initialHour,
+            initialMinute,
+            true
+        ).show()
+    }
+
+    var pendingNotificationToggle by remember { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            val target = pendingNotificationToggle
+            pendingNotificationToggle = null
+            if (granted) {
+                when (target) {
+                    "MOTIVATION" -> viewModel.setMotivationNotificationEnabled(true)
+                    "AGENDA" -> viewModel.setAgendaReminderEnabled(true)
+                }
+            } else {
+                Toast.makeText(
+                    context,
+                    TranslationHelper.getTranslation("notif_permission_needed", lang),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    )
+
+    fun onToggleMotivationNotification(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setMotivationNotificationEnabled(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationToggle = "MOTIVATION"
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setMotivationNotificationEnabled(true)
+        }
+    }
+
+    fun onToggleAgendaReminder(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setAgendaReminderEnabled(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationToggle = "AGENDA"
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setAgendaReminderEnabled(true)
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -307,6 +395,10 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                     label = TranslationHelper.getTranslation("badge_agenda", lang)
                                 )
                                 FeatureBadge(
+                                    icon = Icons.Filled.MenuBook,
+                                    label = TranslationHelper.getTranslation("bookshelf_title", lang)
+                                )
+                                FeatureBadge(
                                     icon = Icons.Filled.BarChart,
                                     label = TranslationHelper.getTranslation("badge_stats", lang)
                                 )
@@ -319,7 +411,10 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Button(
-                        onClick = { onboardingStep = 1 },
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            onboardingStep = 1
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
@@ -337,7 +432,10 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedButton(
-                        onClick = { onboardingStep = 2 },
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            onboardingStep = 2
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -639,7 +737,10 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                                 shape = RoundedCornerShape(14.dp)
                                             )
-                                            .clickable { viewModel.setUserRole(roleCode) }
+                                            .clickable {
+                                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                viewModel.setUserRole(roleCode)
+                                            }
                                             .padding(horizontal = 10.dp, vertical = 10.dp)
                                             .testTag(tag)
                                     ) {
@@ -774,7 +875,10 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                                     shape = RoundedCornerShape(14.dp)
                                                 )
-                                                .clickable { selectedTarget = code }
+                                                .clickable {
+                                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                    selectedTarget = code
+                                                }
                                                 .padding(horizontal = 4.dp, vertical = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -885,18 +989,191 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                     }
                 }
 
+                if (userRole != UserPreferences.ROLE_PARENT) {
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // OPTIONAL NOTIFICATION SETTINGS CARD (off by default unless enabled — Student only)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_notifications_card"),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Notifications,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("onboarding_notif_section_title", lang),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = TranslationHelper.getTranslation("settings_notif_desc", lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            val pickTimeCd = TranslationHelper.getTranslation("notif_time_pick_cd", lang)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = TranslationHelper.getTranslation("notif_motivation_title", lang),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = TranslationHelper.getTranslation("notif_motivation_desc", lang),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(
+                                                alpha = if (isMotivationNotificationEnabled) 1f else 0.55f
+                                            )
+                                        )
+                                        .clickable {
+                                            openOnboardingTimePicker(motivationNotifHour, motivationNotifMinute) { h, m ->
+                                                viewModel.setMotivationNotificationTime(h, m)
+                                            }
+                                        }
+                                        .semantics { contentDescription = pickTimeCd }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("onboarding_motivation_time_btn"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AccessTime,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = String.format(Locale.US, "%02d:%02d", motivationNotifHour, motivationNotifMinute),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = isMotivationNotificationEnabled,
+                                    onCheckedChange = {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        onToggleMotivationNotification(it)
+                                    },
+                                    modifier = Modifier.testTag("onboarding_motivation_notif_switch")
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = TranslationHelper.getTranslation("notif_agenda_title", lang),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = TranslationHelper.getTranslation("notif_agenda_desc", lang),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(
+                                                alpha = if (isAgendaReminderEnabled) 1f else 0.55f
+                                            )
+                                        )
+                                        .clickable {
+                                            openOnboardingTimePicker(agendaNotifHour, agendaNotifMinute) { h, m ->
+                                                viewModel.setAgendaReminderTime(h, m)
+                                            }
+                                        }
+                                        .semantics { contentDescription = pickTimeCd }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("onboarding_agenda_time_btn"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AccessTime,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = String.format(Locale.US, "%02d:%02d", agendaNotifHour, agendaNotifMinute),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = isAgendaReminderEnabled,
+                                    onCheckedChange = {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        onToggleAgendaReminder(it)
+                                    },
+                                    modifier = Modifier.testTag("onboarding_agenda_notif_switch")
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = {
                             if (nameInput.isBlank()) {
+                                performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                 Toast.makeText(
                                     context,
                                     TranslationHelper.getTranslation("enter_name_warning", lang),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
                                 val trackToSave = when (selectedTarget) {
                                     "LGS" -> "LGS Genel"
                                     "KPSS" -> "KPSS Genel"

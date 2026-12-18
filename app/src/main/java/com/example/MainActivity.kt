@@ -67,12 +67,14 @@ class MainActivity : ComponentActivity() {
             val accentColorHex by studyViewModel.accentColorHex.collectAsStateWithLifecycle()
             val isPitchBlackDarkEnabled by studyViewModel.isPitchBlackDarkEnabled.collectAsStateWithLifecycle()
             val isBatterySaverEnabled by studyViewModel.isBatterySaverEnabled.collectAsStateWithLifecycle()
+            val userTrack by studyViewModel.userTrack.collectAsStateWithLifecycle()
 
             YKSOdakTheme(
                 themeMode = themeMode,
                 accentColorHex = accentColorHex,
                 pitchBlackDark = isPitchBlackDarkEnabled,
-                animationsEnabled = !isBatterySaverEnabled
+                animationsEnabled = !isBatterySaverEnabled,
+                userTrack = userTrack
             ) {
                 YKSAppShell(
                     viewModel = studyViewModel,

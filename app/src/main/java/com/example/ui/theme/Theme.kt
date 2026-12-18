@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 val LocalAnimationsEnabled = staticCompositionLocalOf { true }
+val LocalUserTrack = staticCompositionLocalOf { "" }
 
 private val LightColorScheme = lightColorScheme(
     primary = MinimalPrimary,
@@ -125,6 +126,7 @@ fun YKSOdakTheme(
     accentColorHex: String = "#FF2D75",
     pitchBlackDark: Boolean = false,
     animationsEnabled: Boolean = true,
+    userTrack: String = "",
     darkTheme: Boolean = when (themeMode) {
         "DARK" -> true
         "LIGHT" -> false
@@ -158,7 +160,10 @@ fun YKSOdakTheme(
         }
     }
 
-    CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
+    CompositionLocalProvider(
+        LocalAnimationsEnabled provides animationsEnabled,
+        LocalUserTrack provides userTrack
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

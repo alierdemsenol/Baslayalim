@@ -18,15 +18,20 @@
 
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +43,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +63,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BugReport
@@ -68,6 +76,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -106,7 +115,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,8 +127,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.data.preferences.UserPreferences
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.LocalSyncHelper
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import com.example.widget.ExamWidgetUpdater
 import kotlinx.coroutines.launch
 import java.io.File
@@ -153,6 +167,12 @@ fun SettingsScreen(
     val userRole by viewModel.userRole.collectAsState()
     val deviceUniqueCode by viewModel.deviceUniqueCode.collectAsState()
     val isParentPairingEnabled by viewModel.isParentPairingEnabled.collectAsState()
+    val isMotivationNotificationEnabled by viewModel.isMotivationNotificationEnabled.collectAsState()
+    val isAgendaReminderEnabled by viewModel.isAgendaReminderEnabled.collectAsState()
+    val motivationNotifHour by viewModel.motivationNotifHour.collectAsState()
+    val motivationNotifMinute by viewModel.motivationNotifMinute.collectAsState()
+    val agendaNotifHour by viewModel.agendaNotifHour.collectAsState()
+    val agendaNotifMinute by viewModel.agendaNotifMinute.collectAsState()
     var versionTapCount by remember { mutableIntStateOf(0) }
     var devOptionsUnlocked by remember { mutableStateOf(false) }
     val savedTransferDevices by viewModel.savedTransferDevices.collectAsState()
@@ -180,9 +200,75 @@ fun SettingsScreen(
     var showLegacyWifiModal by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val myHardware = remember { LocalSyncHelper.getDeviceBrandAndModel() }
     val isParent = userRole == UserPreferences.ROLE_PARENT
+
+    fun openNotifTimePicker(initialHour: Int, initialMinute: Int, onPicked: (Int, Int) -> Unit) {
+        performAppHaptic(view, AppHapticTone.KEY_TAP)
+        TimePickerDialog(
+            context,
+            { _, hourOfDay, minute ->
+                performAppHaptic(view, AppHapticTone.CONFIRM)
+                onPicked(hourOfDay, minute)
+            },
+            initialHour,
+            initialMinute,
+            true
+        ).show()
+    }
+
+    var pendingNotificationToggle by remember { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            val target = pendingNotificationToggle
+            pendingNotificationToggle = null
+            if (granted) {
+                when (target) {
+                    "MOTIVATION" -> viewModel.setMotivationNotificationEnabled(true)
+                    "AGENDA" -> viewModel.setAgendaReminderEnabled(true)
+                }
+            } else {
+                Toast.makeText(
+                    context,
+                    TranslationHelper.getTranslation("notif_permission_needed", lang),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    )
+
+    fun onToggleMotivationNotification(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setMotivationNotificationEnabled(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationToggle = "MOTIVATION"
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setMotivationNotificationEnabled(true)
+        }
+    }
+
+    fun onToggleAgendaReminder(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setAgendaReminderEnabled(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationToggle = "AGENDA"
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setAgendaReminderEnabled(true)
+        }
+    }
 
     LaunchedEffect(toastEvent) {
         toastEvent?.let { msg ->
@@ -337,7 +423,10 @@ fun SettingsScreen(
                                     if (isSel) MaterialTheme.colorScheme.primary
                                     else Color.Transparent
                                 )
-                                .clickable { selectedTab = tabIdx }
+                                .clickable {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedTab = tabIdx
+                                }
                                 .testTag("settings_tab_$tabIdx"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -543,6 +632,7 @@ fun SettingsScreen(
 
                             Button(
                                 onClick = {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
                                     val trackToSave = when (selectedTarget) {
                                         "LGS" -> "LGS Genel"
                                         "KPSS" -> "KPSS Genel"
@@ -780,9 +870,183 @@ fun SettingsScreen(
                                 }
                                 Switch(
                                     checked = currentPitchBlackDark,
-                                    onCheckedChange = { viewModel.setPitchBlackDarkEnabled(it) },
+                                    onCheckedChange = {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        viewModel.setPitchBlackDarkEnabled(it)
+                                    },
                                     modifier = Modifier.testTag("settings_pitch_black_switch")
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // NOTIFICATION PREFERENCES CARD (Günün Motivasyonu & Akşam Ajandaya İşle Hatırlatması — Öğrenci için)
+                if (!isParent) {
+                    item(key = "settings_notifications") {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_notifications_card"),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Notifications,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = TranslationHelper.getTranslation("settings_notif_title", lang),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("settings_notif_desc", lang),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                val pickTimeCd = TranslationHelper.getTranslation("notif_time_pick_cd", lang)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = TranslationHelper.getTranslation("notif_motivation_title", lang),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = TranslationHelper.getTranslation("notif_motivation_desc", lang),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                MaterialTheme.colorScheme.primaryContainer.copy(
+                                                    alpha = if (isMotivationNotificationEnabled) 1f else 0.55f
+                                                )
+                                            )
+                                            .clickable {
+                                                openNotifTimePicker(motivationNotifHour, motivationNotifMinute) { h, m ->
+                                                    viewModel.setMotivationNotificationTime(h, m)
+                                                }
+                                            }
+                                            .semantics { contentDescription = pickTimeCd }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("settings_motivation_time_btn"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AccessTime,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = String.format(Locale.US, "%02d:%02d", motivationNotifHour, motivationNotifMinute),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = isMotivationNotificationEnabled,
+                                        onCheckedChange = {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            onToggleMotivationNotification(it)
+                                        },
+                                        modifier = Modifier.testTag("settings_motivation_notif_switch")
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = TranslationHelper.getTranslation("notif_agenda_title", lang),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = TranslationHelper.getTranslation("notif_agenda_desc", lang),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                MaterialTheme.colorScheme.primaryContainer.copy(
+                                                    alpha = if (isAgendaReminderEnabled) 1f else 0.55f
+                                                )
+                                            )
+                                            .clickable {
+                                                openNotifTimePicker(agendaNotifHour, agendaNotifMinute) { h, m ->
+                                                    viewModel.setAgendaReminderTime(h, m)
+                                                }
+                                            }
+                                            .semantics { contentDescription = pickTimeCd }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("settings_agenda_time_btn"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AccessTime,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = String.format(Locale.US, "%02d:%02d", agendaNotifHour, agendaNotifMinute),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = isAgendaReminderEnabled,
+                                        onCheckedChange = {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            onToggleAgendaReminder(it)
+                                        },
+                                        modifier = Modifier.testTag("settings_agenda_notif_switch")
+                                    )
+                                }
                             }
                         }
                     }
@@ -1085,10 +1349,12 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
+                                        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                         if (!devOptionsUnlocked) {
                                             versionTapCount += 1
                                             if (versionTapCount >= 7) {
                                                 devOptionsUnlocked = true
+                                                performAppHaptic(view, AppHapticTone.CONFIRM)
                                                 Toast.makeText(
                                                     context,
                                                     TranslationHelper.getTranslation("dev_options_unlocked", lang),
@@ -1165,6 +1431,16 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(TranslationHelper.getTranslation("developer_apps", lang))
                             }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = TranslationHelper.getTranslation("license_footer_note", lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.testTag("settings_license_footer")
+                            )
                         }
                     }
                 }
@@ -1702,23 +1978,24 @@ fun SettingsScreen(
     if (showBugReportDialog) {
         AlertDialog(
             onDismissRequest = { showBugReportDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp),
             title = { Text(TranslationHelper.getTranslation("bug_report_dialog_title", lang)) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = TranslationHelper.getTranslation("bug_report_privacy_note", lang),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    bugReportFile?.let { f ->
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "${TranslationHelper.getTranslation("bug_report_file_created", lang)} ${f.name}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = bugReportText,
@@ -1726,7 +2003,7 @@ fun SettingsScreen(
                         readOnly = true,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(150.dp)
+                            .height(120.dp)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedButton(
@@ -1734,11 +2011,31 @@ fun SettingsScreen(
                             val defaultName = bugReportFile?.name ?: "baslayalim_bug_report.txt"
                             saveBugReportFileLauncher.launch(defaultName)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(TranslationHelper.getTranslation("save_file_txt", lang))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/alierdemsenol/Baslayalim/issues")
+                            )
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("bug_report_github_btn")
+                    ) {
+                        Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(TranslationHelper.getTranslation("bug_report_github_btn", lang))
                     }
                 }
             },

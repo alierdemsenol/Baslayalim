@@ -94,12 +94,12 @@ data class DailyNote(
                                 subject = subj,
                                 topic = topic,
                                 studyType = studyType,
-                                testCount = if (studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) testCount else 0,
+                                testCount = if (studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE || studyType == AgendaSubjectBullet.STUDY_TYPE_TIMER) testCount else 0,
                                 sessionTimestamp = sessionTs,
                                 examStage = examStage,
                                 sourceBook = sourceBook,
                                 trialType = if (studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) trialType else "",
-                                totalQuestions = if (studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) totalQ else 0,
+                                totalQuestions = totalQ,
                                 correctCount = if (studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) correctC else 0,
                                 wrongCount = if (studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) wrongC else 0
                             )
@@ -121,7 +121,11 @@ data class DailyNote(
                     put("topic", b.topic.trim())
                     put("note", b.topic.trim())
                     put("studyType", b.studyType.ifBlank { AgendaSubjectBullet.STUDY_TYPE_REVIEW })
-                    put("testCount", if (b.studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) b.testCount.coerceAtLeast(0) else 0)
+                    val allowedTests = if (
+                        b.studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE ||
+                        b.studyType == AgendaSubjectBullet.STUDY_TYPE_TIMER
+                    ) b.testCount.coerceAtLeast(0) else 0
+                    put("testCount", allowedTests)
                     if (b.sessionTimestamp > 0L) {
                         put("sessionTimestamp", b.sessionTimestamp)
                     }
@@ -131,9 +135,11 @@ data class DailyNote(
                     if (b.sourceBook.isNotBlank()) {
                         put("sourceBook", b.sourceBook.trim())
                     }
+                    if (b.totalQuestions > 0 || b.studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                        put("totalQuestions", b.totalQuestions.coerceAtLeast(0))
+                    }
                     if (b.studyType == AgendaSubjectBullet.STUDY_TYPE_DENEME) {
                         put("trialType", b.trialType.trim())
-                        put("totalQuestions", b.totalQuestions.coerceAtLeast(0))
                         put("correctCount", b.correctCount.coerceAtLeast(0))
                         put("wrongCount", b.wrongCount.coerceAtLeast(0))
                     }

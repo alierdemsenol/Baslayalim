@@ -22,8 +22,14 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +54,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Settings
@@ -73,15 +81,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -90,20 +105,25 @@ import com.example.data.model.PeriodReportType
 import com.example.data.model.PeriodicReportSummary
 import com.example.ui.viewmodel.DashboardStats
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.StudyPdfReportData
 import com.example.util.StudyPdfReportHelper
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import com.example.widget.ExamWidgetUpdater
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun MainDashboardScreen(
     viewModel: StudyViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToAgenda: () -> Unit,
+    onNavigateToBookshelf: () -> Unit = {},
     onNavigateToStats: () -> Unit = {},
     isParentPairingEnabled: Boolean = false,
     onNavigateToParentPairing: () -> Unit = {}
@@ -114,9 +134,12 @@ fun MainDashboardScreen(
     val examTarget by viewModel.examTarget.collectAsState()
     val todayQuote by viewModel.todayQuote.collectAsState()
     val usageDaysCount by viewModel.usageDaysCount.collectAsState()
+    val isTodayQuoteDemoted by viewModel.isTodayQuoteDemoted.collectAsState()
+    val savedBooks by viewModel.savedBooks.collectAsState()
     val toastEvent by viewModel.toastEvent.collectAsState()
 
     val context = LocalContext.current
+    val view = LocalView.current
 
     LaunchedEffect(toastEvent) {
         toastEvent?.let { msg ->
@@ -140,7 +163,7 @@ fun MainDashboardScreen(
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showCalculatorDialog by remember { mutableStateOf(false) }
 
-    val latestAgendaPreview = remember(allNotes, lang) {
+    val latestAgendaPreview = remember(allNotes, lang, userTrack) {
         val isTr = lang == "TR"
         val latestNote = allNotes
             .sortedByDescending { it.dateStr }
@@ -155,7 +178,7 @@ fun MainDashboardScreen(
             when {
                 lastBullet != null -> {
                     val stagePrefix = if (lastBullet.examStage.isNotBlank()) "[${lastBullet.examStage}] " else ""
-                    val subj = TranslationHelper.localizeSubject(lastBullet.subject, lang)
+                    val subj = TranslationHelper.localizeSubject(lastBullet.subject, lang, userTrack)
                     val suffix = when (lastBullet.studyType) {
                         AgendaSubjectBullet.STUDY_TYPE_PRACTICE ->
                             " (${lastBullet.testCount.coerceAtLeast(1)} ${TranslationHelper.getTranslation("agenda_test_unit", lang)})"
@@ -355,6 +378,7 @@ fun MainDashboardScreen(
                         IconButton(
                             onClick = {
                                 if (examList.isNotEmpty()) {
+                                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                     val nextIdx = if (currentExamIndex > 0) currentExamIndex - 1 else examList.lastIndex
                                     viewModel.selectDashboardExam(nextIdx, examList[nextIdx].title)
                                 }
@@ -434,6 +458,7 @@ fun MainDashboardScreen(
                         IconButton(
                             onClick = {
                                 if (examList.isNotEmpty()) {
+                                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
                                     val nextIdx = if (currentExamIndex < examList.lastIndex) currentExamIndex + 1 else 0
                                     viewModel.selectDashboardExam(nextIdx, examList[nextIdx].title)
                                 }
@@ -454,59 +479,20 @@ fun MainDashboardScreen(
                 }
             }
 
-            // 2. MOTIVATIONAL QUOTE CARD
-            item(key = "quote_card") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surface),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FormatQuote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+            // 2. MOTIVATIONAL QUOTE CARD (TOP BY DEFAULT; SWIPE RIGHT TO DEMOTE BELOW STATS FOR TODAY)
+            if (!isTodayQuoteDemoted) {
+                item(key = "quote_card") {
+                    DashboardQuoteCard(
+                        quoteText = todayQuote.text,
+                        quoteAuthor = todayQuote.author,
+                        usageDaysCount = usageDaysCount,
+                        lang = lang,
+                        canSwipeRightToDemote = true,
+                        onSwipeDemote = {
+                            performAppHaptic(view, AppHapticTone.CONFIRM)
+                            viewModel.demoteQuoteForToday()
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${TranslationHelper.getTranslation("quote_title_prefix", lang)} (${TranslationHelper.getTranslation("day_word", lang)} $usageDaysCount)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "\"${todayQuote.text}\"",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "— ${todayQuote.author}",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            )
-                        }
-                    }
+                    )
                 }
             }
 
@@ -516,7 +502,10 @@ fun MainDashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable { onNavigateToAgenda() }
+                        .clickable {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            onNavigateToAgenda()
+                        }
                         .testTag("dashboard_ajandam_card"),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -550,7 +539,9 @@ fun MainDashboardScreen(
                             Text(
                                 text = TranslationHelper.getTranslation("agenda_menu_title", lang),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -564,13 +555,108 @@ fun MainDashboardScreen(
                 }
             }
 
+            // 3.5 COMPACT KİTAPLIK CARD RIGHT BELOW AJANDAM
+            item(key = "bookshelf_menu_card", contentType = "bookshelf_card") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable {
+                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                            onNavigateToBookshelf()
+                        }
+                        .testTag("dashboard_bookshelf_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = TranslationHelper.getTranslation("bookshelf_title", lang),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (savedBooks.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "${savedBooks.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = TranslationHelper.getTranslation("bookshelf_title", lang),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // 4. HOME STUDY STATISTICS CARD (CURRENT WEEK ONLY + ARROW TO ALL-TIME DETAILS)
             item(key = "home_stats_card", contentType = "stats_card") {
                 HomeStudyStatsCard(
                     stats = weeklyDashboardStats,
                     lang = lang,
-                    onOpenDetails = onNavigateToStats
+                    userTrack = userTrack,
+                    onOpenDetails = {
+                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                        onNavigateToStats()
+                    }
                 )
+            }
+
+            // 5. DEMOTED MOTIVATIONAL QUOTE CARD AT BOTTOM (RE-PINNED TOP ON NEW DAY)
+            if (isTodayQuoteDemoted) {
+                item(key = "quote_card_demoted") {
+                    DashboardQuoteCard(
+                        quoteText = todayQuote.text,
+                        quoteAuthor = todayQuote.author,
+                        usageDaysCount = usageDaysCount,
+                        lang = lang,
+                        canSwipeRightToDemote = false,
+                        onSwipeDemote = {}
+                    )
+                }
             }
         }
     }
@@ -583,6 +669,7 @@ fun MainDashboardScreen(
         PeriodicReportDialog(
             report = report,
             lang = lang,
+            userTrack = userTrack,
             onSharePdf = {
                 try {
                     val periodTitle = if (report.periodType == PeriodReportType.MONTHLY) {
@@ -624,9 +711,119 @@ fun MainDashboardScreen(
 }
 
 @Composable
+private fun DashboardQuoteCard(
+    quoteText: String,
+    quoteAuthor: String,
+    usageDaysCount: Int,
+    lang: String,
+    canSwipeRightToDemote: Boolean,
+    onSwipeDemote: () -> Unit
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragOffsetX = remember { Animatable(0f) }
+    val demoteThresholdPx = with(density) { 88.dp.toPx() }
+    val maxSlidePx = with(density) { 160.dp.toPx() }
+    val dragState = rememberDraggableState { delta ->
+        if (canSwipeRightToDemote) {
+            coroutineScope.launch {
+                val next = (dragOffsetX.value + delta).coerceIn(0f, maxSlidePx)
+                dragOffsetX.snapTo(next)
+            }
+        }
+    }
+    val swipeCd = TranslationHelper.getTranslation("quote_swipe_action_cd", lang)
+    val dragAlpha = if (canSwipeRightToDemote) {
+        (1f - (dragOffsetX.value / (maxSlidePx * 1.4f))).coerceIn(0.45f, 1f)
+    } else 1f
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
+            .alpha(dragAlpha)
+            .then(
+                if (canSwipeRightToDemote) {
+                    Modifier.draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        onDragStopped = {
+                            if (dragOffsetX.value >= demoteThresholdPx) {
+                                coroutineScope.launch { dragOffsetX.snapTo(0f) }
+                                onSwipeDemote()
+                            } else {
+                                coroutineScope.launch {
+                                    dragOffsetX.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                } else Modifier
+            )
+            .semantics {
+                if (canSwipeRightToDemote) contentDescription = swipeCd
+            }
+            .testTag("dashboard_quote_card"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.FormatQuote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${TranslationHelper.getTranslation("quote_title_prefix", lang)} (${TranslationHelper.getTranslation("day_word", lang)} $usageDaysCount)",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "\"$quoteText\"",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "— $quoteAuthor",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PeriodicReportDialog(
     report: PeriodicReportSummary,
     lang: String,
+    userTrack: String = "",
     onSharePdf: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -745,7 +942,7 @@ private fun PeriodicReportDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = TranslationHelper.localizeSubject(topSubject.subject, lang),
+                                text = TranslationHelper.localizeSubject(topSubject.subject, lang, userTrack),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -774,7 +971,7 @@ private fun PeriodicReportDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = TranslationHelper.localizeSubject(topTestsSubject.subject, lang),
+                                text = TranslationHelper.localizeSubject(topTestsSubject.subject, lang, userTrack),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1121,6 +1318,7 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
 fun HomeStudyStatsCard(
     stats: DashboardStats,
     lang: String,
+    userTrack: String = "",
     onOpenDetails: () -> Unit = {}
 ) {
     val hrS = TranslationHelper.getTranslation("hr_short", lang)
@@ -1368,7 +1566,7 @@ fun HomeStudyStatsCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = TranslationHelper.localizeSubject(subjStat.subject, lang),
+                                    text = TranslationHelper.localizeSubject(subjStat.subject, lang, userTrack),
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,

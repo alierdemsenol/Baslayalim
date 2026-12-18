@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
@@ -88,6 +89,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,6 +112,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,8 +122,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AgendaSubjectBullet
 import com.example.data.model.DailyNote
+import com.example.ui.components.ExpandableSubjectChipsRow
+import com.example.ui.components.isMathFamilySubject
+import com.example.ui.components.isTurkishFamilySubject
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -150,6 +159,7 @@ fun AgendaScreen(
     val animationsEnabled = com.example.ui.theme.LocalAnimationsEnabled.current && !isBatterySaverEnabled
     val toastEvent by viewModel.toastEvent.collectAsState()
     val context = LocalContext.current
+    val view = LocalView.current
 
     LaunchedEffect(toastEvent) {
         toastEvent?.let { msg ->
@@ -187,10 +197,11 @@ fun AgendaScreen(
     var bulletTopicInput by remember { mutableStateOf("") }
     var selectedStudyType by remember { mutableStateOf(AgendaSubjectBullet.STUDY_TYPE_REVIEW) }
     var testCountInput by remember { mutableStateOf("1") }
+    var questionCountInput by remember { mutableStateOf("") }
     var isBookSectionExpanded by remember { mutableStateOf(false) }
     var sourceBookInput by remember { mutableStateOf("") }
-    var isMathChipsExpanded by remember { mutableStateOf(false) }
     var isMathSummaryExpanded by remember { mutableStateOf(false) }
+    var isTurkishSummaryExpanded by remember { mutableStateOf(false) }
 
     // Deneme inputs
     val denemeOptions = remember(examTarget, userTrack, lang) {
@@ -209,6 +220,16 @@ fun AgendaScreen(
 
     var editingBulletCtx by remember { mutableStateOf<EditingBulletContext?>(null) }
     var editingDayNote by remember { mutableStateOf<DailyNote?>(null) }
+    var showBookshelf by remember { mutableStateOf(false) }
+    var showAgendaMenu by remember { mutableStateOf(false) }
+
+    if (showBookshelf) {
+        BookshelfScreen(
+            viewModel = viewModel,
+            onBack = { showBookshelf = false }
+        )
+        return
+    }
 
     LaunchedEffect(selectedDateStr, currentNoteForDate, trackedMinutesForDate) {
         val dateChanged = syncedDateStr != selectedDateStr
@@ -255,15 +276,15 @@ fun AgendaScreen(
                 dayNoteInput = note?.noteText ?: ""
             }
         }
-        val validLocalized = trackSubjects.map { TranslationHelper.localizeSubject(it, lang) }
+        val validLocalized = trackSubjects.map { TranslationHelper.localizeSubject(it, lang, userTrack) }
         if (!useCustomSubject && (bulletSubjectInput.isBlank() || bulletSubjectInput !in validLocalized)) {
             bulletSubjectInput = validLocalized.firstOrNull() ?: ""
         }
     }
 
-    LaunchedEffect(trackSubjects, useCustomSubject, lang) {
+    LaunchedEffect(trackSubjects, useCustomSubject, lang, userTrack) {
         if (!useCustomSubject) {
-            val validLocalized = trackSubjects.map { TranslationHelper.localizeSubject(it, lang) }
+            val validLocalized = trackSubjects.map { TranslationHelper.localizeSubject(it, lang, userTrack) }
             if (bulletSubjectInput !in validLocalized) {
                 bulletSubjectInput = validLocalized.firstOrNull() ?: ""
             }
@@ -303,6 +324,7 @@ fun AgendaScreen(
     }
 
     fun shiftDate(deltaDays: Int) {
+        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
         val cal = Calendar.getInstance()
         try {
             val parsed = dateKeyFormat.parse(selectedDateStr)
@@ -379,16 +401,54 @@ fun AgendaScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
 
-                    OutlinedButton(
-                        onClick = { selectedDateStr = dateKeyFormat.format(Date()) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(40.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = TranslationHelper.getTranslation("agenda_today_btn", lang),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        OutlinedButton(
+                            onClick = { selectedDateStr = dateKeyFormat.format(Date()) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(40.dp)
+                                .testTag("agenda_today_btn")
+                        ) {
+                            Text(
+                                text = TranslationHelper.getTranslation("agenda_today_btn", lang),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        Box {
+                            IconButton(
+                                onClick = { showAgendaMenu = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("agenda_more_menu_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = TranslationHelper.getTranslation("more_options", lang),
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showAgendaMenu,
+                                onDismissRequest = { showAgendaMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(TranslationHelper.getTranslation("bookshelf_title", lang)) },
+                                    leadingIcon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
+                                    onClick = {
+                                        showAgendaMenu = false
+                                        showBookshelf = true
+                                    },
+                                    modifier = Modifier.testTag("agenda_menu_bookshelf")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -473,204 +533,39 @@ fun AgendaScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        val mathSubjects = remember(trackSubjects) {
-                            trackSubjects.filter { isMathFamilySubject(it) }
-                        }
-                        val nonMathSubjects = remember(trackSubjects) {
-                            trackSubjects.filterNot { isMathFamilySubject(it) }
-                        }
-                        val firstMathIndex = remember(trackSubjects) {
-                            trackSubjects.indexOfFirst { isMathFamilySubject(it) }.coerceAtLeast(0)
-                        }
-                        val localizedMathNames = remember(mathSubjects, lang) {
-                            mathSubjects.map { TranslationHelper.localizeSubject(it, lang) }
-                        }
-                        val isAnyMathSelected = !useCustomSubject && bulletSubjectInput in localizedMathNames
-
-                        // Subject Quick Chips + Collapsible Math Group + "Diğer Ders"
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val beforeMath = nonMathSubjects.take(firstMathIndex.coerceAtMost(nonMathSubjects.size))
-                            val afterMath = nonMathSubjects.drop(firstMathIndex.coerceAtMost(nonMathSubjects.size))
-
-                            items(beforeMath, key = { it }) { rawSubject ->
-                                val locName = TranslationHelper.localizeSubject(rawSubject, lang)
-                                val isSel = !useCustomSubject && bulletSubjectInput == locName
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isSel) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable {
-                                            useCustomSubject = false
-                                            bulletSubjectInput = locName
-                                            if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
-                                                selectedExamStage = inferStageFromSubject(rawSubject)
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = locName,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        ExpandableSubjectChipsRow(
+                            subjects = trackSubjects,
+                            selectedSubject = if (useCustomSubject) null else bulletSubjectInput,
+                            lang = lang,
+                            tagPrefix = "agenda_subject",
+                            onSelectSubject = { rawSubject ->
+                                useCustomSubject = false
+                                bulletSubjectInput = TranslationHelper.localizeSubject(rawSubject, lang, userTrack)
+                                if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
+                                    selectedExamStage = inferStageFromSubject(rawSubject)
                                 }
-                            }
-
-                            if (mathSubjects.isNotEmpty()) {
-                                item(key = "math_family_toggle") {
-                                    val baseMathLabel = TranslationHelper.localizeSubject("Matematik", lang)
-                                    val chipText = if (isAnyMathSelected && bulletSubjectInput != baseMathLabel) {
-                                        "$baseMathLabel ($bulletSubjectInput)"
-                                    } else {
-                                        baseMathLabel
+                            },
+                            trailingOtherLabel = TranslationHelper.getTranslation("agenda_other_subject", lang),
+                            isOtherSelected = useCustomSubject,
+                            onSelectOther = {
+                                useCustomSubject = true
+                                if (trackSubjects.any {
+                                        TranslationHelper.localizeSubject(it, lang, userTrack) == bulletSubjectInput
                                     }
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                if (isAnyMathSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceVariant
-                                            )
-                                            .clickable {
-                                                useCustomSubject = false
-                                                if (!isAnyMathSelected) {
-                                                    bulletSubjectInput = localizedMathNames.firstOrNull() ?: baseMathLabel
-                                                    if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
-                                                        selectedExamStage = inferStageFromSubject(mathSubjects.first())
-                                                    }
-                                                }
-                                                isMathChipsExpanded = !isMathChipsExpanded
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                                            .testTag("agenda_math_chip_toggle"),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = chipText,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (isAnyMathSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = if (isMathChipsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                            contentDescription = baseMathLabel,
-                                            tint = if (isAnyMathSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            items(afterMath, key = { it }) { rawSubject ->
-                                val locName = TranslationHelper.localizeSubject(rawSubject, lang)
-                                val isSel = !useCustomSubject && bulletSubjectInput == locName
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isSel) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable {
-                                            useCustomSubject = false
-                                            bulletSubjectInput = locName
-                                            if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
-                                                selectedExamStage = inferStageFromSubject(rawSubject)
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
-                                    Text(
-                                        text = locName,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    bulletSubjectInput = ""
                                 }
-                            }
-
-                            item(key = "other_subject_chip") {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (useCustomSubject) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable {
-                                            useCustomSubject = true
-                                            isMathChipsExpanded = false
-                                            if (trackSubjects.any {
-                                                    TranslationHelper.localizeSubject(it, lang) == bulletSubjectInput
-                                                }
-                                            ) {
-                                                bulletSubjectInput = ""
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = TranslationHelper.getTranslation("agenda_other_subject", lang),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (useCustomSubject) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = isMathChipsExpanded && mathSubjects.isNotEmpty() && !useCustomSubject,
-                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
-                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .testTag("agenda_math_chips_row"),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                mathSubjects.forEachIndexed { mIdx, rawSub ->
-                                    val locName = TranslationHelper.localizeSubject(rawSub, lang)
-                                    val isSel = bulletSubjectInput == locName
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (isSel) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surface
-                                            )
-                                            .clickable {
-                                                useCustomSubject = false
-                                                bulletSubjectInput = locName
-                                                if (selectedStudyType != AgendaSubjectBullet.STUDY_TYPE_DENEME) {
-                                                    selectedExamStage = inferStageFromSubject(rawSub)
-                                                }
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 8.dp)
-                                            .testTag("agenda_math_subchip_$mIdx"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = locName,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                            },
+                            otherTag = "agenda_other_subject_chip",
+                            chipCornerRadiusDp = 14,
+                            mathToggleTagOverride = "agenda_math_chip_toggle",
+                            turkishToggleTagOverride = "agenda_turkish_chip_toggle",
+                            mathRowTag = "agenda_math_chips_row",
+                            turkishRowTag = "agenda_turkish_chips_row",
+                            mathSubchipTagProvider = { idx, _ -> "agenda_math_subchip_$idx" },
+                            turkishSubchipTagProvider = { idx, _ -> "agenda_turkish_subchip_$idx" },
+                            animationsEnabled = animationsEnabled
+                        )
 
                         AnimatedVisibility(
                             visible = useCustomSubject,
@@ -748,7 +643,10 @@ fun AgendaScreen(
                                 label = TranslationHelper.getTranslation("agenda_type_review", lang),
                                 tag = "agenda_type_review_btn",
                                 modifier = Modifier.weight(1f),
-                                onClick = { selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_REVIEW }
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_REVIEW
+                                }
                             )
                             StudyTypeChipButton(
                                 selected = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
@@ -756,7 +654,10 @@ fun AgendaScreen(
                                 label = TranslationHelper.getTranslation("agenda_type_practice", lang),
                                 tag = "agenda_type_practice_btn",
                                 modifier = Modifier.weight(1f),
-                                onClick = { selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE }
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE
+                                }
                             )
                             StudyTypeChipButton(
                                 selected = selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_DENEME,
@@ -764,7 +665,10 @@ fun AgendaScreen(
                                 label = TranslationHelper.getTranslation("agenda_type_deneme", lang),
                                 tag = "agenda_type_deneme_btn",
                                 modifier = Modifier.weight(1f),
-                                onClick = { selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_DENEME }
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedStudyType = AgendaSubjectBullet.STUDY_TYPE_DENEME
+                                }
                             )
                         }
 
@@ -842,6 +746,19 @@ fun AgendaScreen(
                                         }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = questionCountInput,
+                                    onValueChange = { raw -> questionCountInput = raw.filter { it.isDigit() }.take(4) },
+                                    label = { Text(TranslationHelper.getTranslation("sw_question_count_optional", lang)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("agenda_question_count_input"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
 
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1105,6 +1022,7 @@ fun AgendaScreen(
 
                         FilledTonalButton(
                             onClick = {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
                                 val subj = bulletSubjectInput.trim()
                                 val topicRaw = bulletTopicInput.trim()
                                 val trialLabel = denemeOptions.firstOrNull { it.first == selectedTrialType }?.second ?: selectedTrialType
@@ -1149,6 +1067,11 @@ fun AgendaScreen(
                                         } else {
                                             0
                                         }
+                                        val practiceQuestions = if (selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) {
+                                            questionCountInput.toIntOrNull() ?: 0
+                                        } else {
+                                            0
+                                        }
                                         if (selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE && tests <= 0) {
                                             Toast.makeText(
                                                 context,
@@ -1163,12 +1086,14 @@ fun AgendaScreen(
                                                     studyType = selectedStudyType,
                                                     testCount = tests,
                                                     examStage = if (examTarget == "YKS") selectedExamStage else "",
-                                                    sourceBook = if (selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) sourceBookInput.trim() else ""
+                                                    sourceBook = if (selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) sourceBookInput.trim() else "",
+                                                    totalQuestions = practiceQuestions
                                                 )
                                             )
                                             bulletTopicInput = ""
                                             if (selectedStudyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) {
                                                 testCountInput = "1"
+                                                questionCountInput = ""
                                                 sourceBookInput = ""
                                                 isBookSectionExpanded = false
                                             }
@@ -1210,16 +1135,102 @@ fun AgendaScreen(
                             }
                         } else {
                             val indexedBullets = bulletList.mapIndexed { idx, item -> idx to item }
+                            val turkishBullets = indexedBullets.filter { (_, item) -> isTurkishFamilySubject(item.subject) }
                             val mathBullets = indexedBullets.filter { (_, item) -> isMathFamilySubject(item.subject) }
-                            val nonMathBullets = indexedBullets.filterNot { (_, item) -> isMathFamilySubject(item.subject) }
+                            val otherBullets = indexedBullets.filterNot { (_, item) ->
+                                isTurkishFamilySubject(item.subject) || isMathFamilySubject(item.subject)
+                            }
 
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (turkishBullets.isNotEmpty()) {
+                                    val totalTurkishTests = turkishBullets
+                                        .filter { (_, b) -> b.studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE }
+                                        .sumOf { (_, b) -> b.testCount.coerceAtLeast(1) }
+                                    val trSubLabels = turkishBullets
+                                        .map { (_, b) -> TranslationHelper.localizeSubject(b.subject, lang, userTrack) }
+                                        .distinct()
+                                        .joinToString(" + ")
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { isTurkishSummaryExpanded = !isTurkishSummaryExpanded }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                .testTag("agenda_turkish_group_toggle"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = TranslationHelper.getTranslation("agenda_turkish_group_title", lang),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                val countText = String.format(
+                                                    Locale.US,
+                                                    TranslationHelper.getTranslation("agenda_math_summary_fmt", lang),
+                                                    turkishBullets.size,
+                                                    totalTurkishTests
+                                                )
+                                                Text(
+                                                    text = if (trSubLabels.isNotBlank()) "$countText • $trSubLabels" else countText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = if (isTurkishSummaryExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                                contentDescription = TranslationHelper.getTranslation("agenda_turkish_group_title", lang),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = isTurkishSummaryExpanded,
+                                            enter = if (animationsEnabled) fadeIn(tween(70, easing = FastOutSlowInEasing)) + expandVertically(tween(70, easing = FastOutSlowInEasing)) else EnterTransition.None,
+                                            exit = if (animationsEnabled) fadeOut(tween(60, easing = FastOutSlowInEasing)) + shrinkVertically(tween(60, easing = FastOutSlowInEasing)) else ExitTransition.None
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                turkishBullets.forEach { (origIdx, item) ->
+                                                    AgendaBulletRow(
+                                                        item = item,
+                                                        lang = lang,
+                                                        userTrack = userTrack,
+                                                        onEdit = {
+                                                            val safeIdx = bulletList.indexOf(item).let { if (it >= 0) it else origIdx }
+                                                            editingBulletCtx = EditingBulletContext(selectedDateStr, safeIdx, item)
+                                                        },
+                                                        onDelete = {
+                                                            val safeIdx = bulletList.indexOf(item)
+                                                            if (safeIdx >= 0) {
+                                                                bulletList.removeAt(safeIdx)
+                                                                persistBulletsNow(isBulletAdd = false)
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if (mathBullets.isNotEmpty()) {
                                     val totalMathTests = mathBullets
                                         .filter { (_, b) -> b.studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE }
                                         .sumOf { (_, b) -> b.testCount.coerceAtLeast(1) }
                                     val subLabels = mathBullets
-                                        .map { (_, b) -> TranslationHelper.localizeSubject(b.subject, lang) }
+                                        .map { (_, b) -> TranslationHelper.localizeSubject(b.subject, lang, userTrack) }
                                         .distinct()
                                         .joinToString(" + ")
 
@@ -1278,6 +1289,7 @@ fun AgendaScreen(
                                                     AgendaBulletRow(
                                                         item = item,
                                                         lang = lang,
+                                                        userTrack = userTrack,
                                                         onEdit = {
                                                             val safeIdx = bulletList.indexOf(item).let { if (it >= 0) it else origIdx }
                                                             editingBulletCtx = EditingBulletContext(selectedDateStr, safeIdx, item)
@@ -1296,10 +1308,11 @@ fun AgendaScreen(
                                     }
                                 }
 
-                                nonMathBullets.forEach { (origIdx, item) ->
+                                otherBullets.forEach { (origIdx, item) ->
                                     AgendaBulletRow(
                                         item = item,
                                         lang = lang,
+                                        userTrack = userTrack,
                                         onEdit = {
                                             val safeIdx = bulletList.indexOf(item).let { if (it >= 0) it else origIdx }
                                             editingBulletCtx = EditingBulletContext(selectedDateStr, safeIdx, item)
@@ -1440,6 +1453,7 @@ fun AgendaScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
                                 viewModel.saveAgendaEntry(
                                     dateStr = selectedDateStr,
                                     studyDurationMinutes = currentTotalInputMinutes(),
@@ -1682,7 +1696,7 @@ fun AgendaScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "• $stagePrefix${TranslationHelper.localizeSubject(b.subject, lang)}: ${b.topic}$suffix$bookSuffix",
+                                                    text = "• $stagePrefix${TranslationHelper.localizeSubject(b.subject, lang, userTrack)}: ${b.topic}$suffix$bookSuffix",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.weight(1f)
@@ -1736,6 +1750,7 @@ fun AgendaScreen(
         EditDayMetadataDialog(
             note = note,
             lang = lang,
+            userTrack = userTrack,
             onDismiss = { editingDayNote = null },
             onEditBullet = { idx, bullet ->
                 editingDayNote = null
@@ -1846,6 +1861,7 @@ private fun StudyTypeChipButton(
 private fun AgendaBulletRow(
     item: AgendaSubjectBullet,
     lang: String,
+    userTrack: String = "",
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1920,7 +1936,7 @@ private fun AgendaBulletRow(
                     }
 
                     Text(
-                        text = TranslationHelper.localizeSubject(item.subject, lang),
+                        text = TranslationHelper.localizeSubject(item.subject, lang, userTrack),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -1980,6 +1996,16 @@ private fun AgendaBulletRow(
                     val netStr = String.format(Locale.US, "%.2f", item.computeNet())
                     Text(
                         text = "${item.trialType} • ${item.totalQuestions} Soru • ${item.correctCount}D / ${item.wrongCount}Y / ${item.blankCount}B • $netStr Net",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                } else if (!isDeneme && item.totalQuestions > 0) {
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            TranslationHelper.getTranslation("parent_daily_questions_fmt", lang),
+                            item.totalQuestions
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.tertiary
                     )
@@ -2046,7 +2072,7 @@ private fun EditAgendaBulletDialog(
 ) {
     val context = LocalContext.current
     val savedBooks by viewModel.savedBooks.collectAsState()
-    var subjectText by remember { mutableStateOf(TranslationHelper.localizeSubject(initialBullet.subject, lang)) }
+    var subjectText by remember { mutableStateOf(TranslationHelper.localizeSubject(initialBullet.subject, lang, userTrack)) }
     var stage by remember {
         mutableStateOf(
             if (examTarget == "YKS") viewModel.normalizeStageForTrack(initialBullet.examStage, userTrack, examTarget)
@@ -2104,26 +2130,18 @@ private fun EditAgendaBulletDialog(
                     Text("${TranslationHelper.getTranslation("agenda_target_date", lang)}: $targetDateStr")
                 }
 
-                // Quick subject chips + editable subject input
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(stageSubjects, key = { it }) { raw ->
-                        val loc = TranslationHelper.localizeSubject(raw, lang)
-                        val isSel = subjectText == loc
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { subjectText = loc }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = loc,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                // Quick subject chips (with Math & Turkish expandable arrows) + editable subject input
+                ExpandableSubjectChipsRow(
+                    subjects = stageSubjects,
+                    selectedSubject = subjectText,
+                    lang = lang,
+                    tagPrefix = "edit_bullet_subject",
+                    onSelectSubject = { raw ->
+                        subjectText = TranslationHelper.localizeSubject(raw, lang, userTrack)
+                    },
+                    chipFontSize = 11.sp,
+                    chipCornerRadiusDp = 10
+                )
 
                 OutlinedTextField(
                     value = subjectText,
@@ -2336,6 +2354,9 @@ private fun EditAgendaBulletDialog(
                         val tests = if (studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) {
                             (testCountText.toIntOrNull() ?: 1).coerceAtLeast(1)
                         } else 0
+                        val preservedQuestions = if (studyType == AgendaSubjectBullet.STUDY_TYPE_PRACTICE) {
+                            initialBullet.totalQuestions.coerceAtLeast(0)
+                        } else 0
                         onSaveOrMove(
                             initialBullet.copy(
                                 subject = s,
@@ -2345,7 +2366,7 @@ private fun EditAgendaBulletDialog(
                                 examStage = stage,
                                 sourceBook = sourceBookText.trim(),
                                 trialType = "",
-                                totalQuestions = 0,
+                                totalQuestions = preservedQuestions,
                                 correctCount = 0,
                                 wrongCount = 0
                             ),
@@ -2370,6 +2391,7 @@ private fun EditAgendaBulletDialog(
 private fun EditDayMetadataDialog(
     note: DailyNote,
     lang: String,
+    userTrack: String = "",
     onDismiss: () -> Unit,
     onEditBullet: (Int, AgendaSubjectBullet) -> Unit,
     onSave: (Int, String) -> Unit
@@ -2476,7 +2498,7 @@ private fun EditDayMetadataDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "$stagePrefix${TranslationHelper.localizeSubject(bullet.subject, lang)}: ${bullet.topic}",
+                                        text = "$stagePrefix${TranslationHelper.localizeSubject(bullet.subject, lang, userTrack)}: ${bullet.topic}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f)
@@ -2514,22 +2536,5 @@ private fun EditDayMetadataDialog(
             }
         }
     }
-}
-
-private fun isMathFamilySubject(rawSubject: String): Boolean {
-    val s = rawSubject.trim().lowercase(Locale.US)
-    return s == "matematik" ||
-        s == "problem" ||
-        s == "geometri" ||
-        s == "math" ||
-        s == "mathematics" ||
-        s == "word problems" ||
-        s == "geometry" ||
-        s == "lgs matematik" ||
-        s == "lgs problem" ||
-        s == "lgs geometri" ||
-        s == "kpss matematik" ||
-        s == "kpss problem" ||
-        s == "kpss geometri"
 }
 

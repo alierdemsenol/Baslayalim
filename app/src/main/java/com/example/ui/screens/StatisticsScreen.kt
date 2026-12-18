@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PieChart
@@ -84,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,9 +97,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.StudyStatsCalculator
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.StudyPdfReportData
 import com.example.util.StudyPdfReportHelper
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -118,10 +122,15 @@ fun StatisticsScreen(
     val userName by viewModel.userName.collectAsStateWithLifecycle()
     val allSessions by viewModel.allSessions.collectAsStateWithLifecycle()
     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+    val savedBooks by viewModel.savedBooks.collectAsStateWithLifecycle()
     val allTimeStats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyDashboardStats.collectAsStateWithLifecycle()
     val monthlyStats by viewModel.monthlyDashboardStats.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
+    val completedBooks = remember(savedBooks) {
+        savedBooks.filter { it.isCompleted }.sortedByDescending { it.completedAt }
+    }
 
     var selectedPeriod by remember { mutableStateOf(StatsPeriod.ALL) }
     var showStatsMenu by remember { mutableStateOf(false) }
@@ -327,6 +336,7 @@ fun StatisticsScreen(
                                 text = { Text(TranslationHelper.getTranslation("stats_export_pdf_btn", lang)) },
                                 leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null) },
                                 onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
                                     showStatsMenu = false
                                     showPdfExportDialog = true
                                 },
@@ -370,7 +380,10 @@ fun StatisticsScreen(
                                     if (isSel) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.surfaceVariant
                                 )
-                                .clickable { selectedPeriod = period }
+                                .clickable {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedPeriod = period
+                                }
                                 .padding(horizontal = 8.dp)
                                 .testTag("stats_period_${period.name}"),
                             contentAlignment = Alignment.Center
@@ -527,13 +540,13 @@ fun StatisticsScreen(
                         val topTime = activeStats.topSubjectByTime
                         val topTimeValue = if (topTime != null && topTime.totalSeconds > 0L) {
                             val stagePrefix = if (topTime.examStage.isNotBlank() && topTime.examStage != "GENEL") "${topTime.examStage} " else ""
-                            "$stagePrefix${TranslationHelper.localizeSubject(topTime.subject, lang)} • ${formatMinutes((topTime.totalSeconds / 60L).toInt().coerceAtLeast(1))}"
+                            "$stagePrefix${TranslationHelper.localizeSubject(topTime.subject, lang, userTrack)} • ${formatMinutes((topTime.totalSeconds / 60L).toInt().coerceAtLeast(1))}"
                         } else noneText
 
                         val topTests = activeStats.topSubjectByTests
                         val topTestsValue = if (topTests != null && topTests.totalTests > 0) {
                             val stagePrefix = if (topTests.examStage.isNotBlank() && topTests.examStage != "GENEL") "${topTests.examStage} " else ""
-                            "$stagePrefix${TranslationHelper.localizeSubject(topTests.subject, lang)} • ${topTests.totalTests} ${TranslationHelper.getTranslation("agenda_test_unit", lang)}"
+                            "$stagePrefix${TranslationHelper.localizeSubject(topTests.subject, lang, userTrack)} • ${topTests.totalTests} ${TranslationHelper.getTranslation("agenda_test_unit", lang)}"
                         } else noneText
 
                         HighlightMetricRow(
@@ -594,7 +607,10 @@ fun StatisticsScreen(
                                                 if (isSel) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.surfaceVariant
                                             )
-                                            .clickable { selectedStageFilter = code }
+                                            .clickable {
+                                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                selectedStageFilter = code
+                                            }
                                             .padding(horizontal = 14.dp, vertical = 8.dp)
                                             .testTag("stats_stage_filter_$code")
                                     ) {
@@ -739,7 +755,7 @@ fun StatisticsScreen(
                                             }
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = TranslationHelper.localizeSubject(stat.subject, lang),
+                                                text = TranslationHelper.localizeSubject(stat.subject, lang, userTrack),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -844,7 +860,7 @@ fun StatisticsScreen(
                                                 Spacer(modifier = Modifier.width(6.dp))
                                             }
                                             Text(
-                                                text = TranslationHelper.localizeSubject(subjStat.subject, lang),
+                                                text = TranslationHelper.localizeSubject(subjStat.subject, lang, userTrack),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -879,13 +895,110 @@ fun StatisticsScreen(
                 }
             }
 
+            // Completed Books Card (Student only)
+            item(key = "stats_completed_books_card") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("stats_completed_books_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("stats_completed_books_title", lang),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "${completedBooks.size}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (completedBooks.isEmpty()) {
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_completed_books_empty", lang),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val completedDateFmt = remember { SimpleDateFormat("dd.MM.yyyy", Locale.US) }
+                            completedBooks.forEach { book ->
+                                val stLabel = if (book.examStage.isNotBlank()) book.examStage else ""
+                                val dateText = if (book.completedAt > 0L) {
+                                    completedDateFmt.format(Date(book.completedAt))
+                                } else ""
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = book.displayFullTitle(),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val subjLoc = TranslationHelper.localizeSubject(book.subject, lang, userTrack)
+                                        val metaLine = listOf(stLabel, subjLoc).filter { it.isNotBlank() }.joinToString(" • ")
+                                        if (metaLine.isNotBlank()) {
+                                            Text(
+                                                text = metaLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    if (dateText.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = dateText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Recent Sessions History Collapsible Header (collapsed by default)
             item(key = "stats_sessions_header") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { isSessionsExpanded = !isSessionsExpanded }
+                        .clickable {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                            isSessionsExpanded = !isSessionsExpanded
+                        }
                         .testTag("stats_sessions_toggle"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -968,7 +1081,7 @@ fun StatisticsScreen(
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = TranslationHelper.localizeSubject(session.subject, lang),
+                                            text = TranslationHelper.localizeSubject(session.subject, lang, userTrack),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -1005,7 +1118,10 @@ fun StatisticsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { isNotesExpanded = !isNotesExpanded }
+                        .clickable {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                            isNotesExpanded = !isNotesExpanded
+                        }
                         .testTag("stats_notes_toggle"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1092,6 +1208,19 @@ fun StatisticsScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "stats_license_footer") {
+                Text(
+                    text = TranslationHelper.getTranslation("license_footer_note", lang),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 12.dp)
+                        .testTag("stats_license_footer")
+                )
             }
         }
     }

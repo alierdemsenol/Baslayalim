@@ -107,6 +107,25 @@ class StudyRepository(
         )
     }
 
+    suspend fun appendAgendaBullet(
+        dateStr: String,
+        bullet: AgendaSubjectBullet
+    ) {
+        val existing = noteDao.getNoteForDateOnce(dateStr)
+        val bullets = existing?.getSubjectBullets()?.toMutableList() ?: mutableListOf()
+        bullets.add(bullet)
+        noteDao.insertOrUpdateNote(
+            DailyNote(
+                dateStr = dateStr,
+                noteText = existing?.noteText ?: "",
+                mood = existing?.mood ?: "",
+                studyDurationMinutes = existing?.studyDurationMinutes ?: 0,
+                subjectBulletsJson = DailyNote.encodeBullets(bullets),
+                timestamp = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun deleteNote(note: DailyNote) {
         noteDao.deleteNote(note)
     }
@@ -282,9 +301,9 @@ class StudyRepository(
         }
     }
 
-    suspend fun insertSession(session: StudySession): Long {
+    suspend fun insertSession(session: StudySession, sourceBook: String = ""): Long {
         val id = sessionDao.insertSession(session)
-        appendSessionToAgenda(sessionDao, noteDao, session)
+        appendSessionToAgenda(sessionDao, noteDao, session, sourceBook)
         return id
     }
 
@@ -310,7 +329,8 @@ class StudyRepository(
         suspend fun appendSessionToAgenda(
             sessionDao: StudySessionDao,
             noteDao: DailyNoteDao,
-            session: StudySession
+            session: StudySession,
+            sourceBook: String = ""
         ) {
             if (session.durationSeconds <= 0L) return
             val dateStr = session.dateFormatted.ifBlank {
@@ -319,7 +339,7 @@ class StudyRepository(
             val existing = noteDao.getNoteForDateOnce(dateStr)
             val existingBullets = existing?.getSubjectBullets()?.toMutableList() ?: mutableListOf()
 
-            val bullet = buildTimerBulletForSession(session)
+            val bullet = buildTimerBulletForSession(session, sourceBook)
             val alreadyRecorded = existingBullets.any { b ->
                 b.studyType == AgendaSubjectBullet.STUDY_TYPE_TIMER &&
                     b.sessionTimestamp > 0L &&
@@ -348,7 +368,7 @@ class StudyRepository(
             )
         }
 
-        fun buildTimerBulletForSession(session: StudySession): AgendaSubjectBullet {
+        fun buildTimerBulletForSession(session: StudySession, sourceBook: String = ""): AgendaSubjectBullet {
             val isTr = UserPreferences.resolveSystemLanguage() == "TR"
             val mins = ((session.durationSeconds + 30L) / 60L).toInt()
             val secs = (session.durationSeconds % 60L).toInt()
@@ -381,7 +401,8 @@ class StudyRepository(
                 studyType = AgendaSubjectBullet.STUDY_TYPE_TIMER,
                 testCount = 0,
                 sessionTimestamp = session.timestamp,
-                examStage = session.examStage
+                examStage = session.examStage,
+                sourceBook = sourceBook.trim()
             )
         }
     }

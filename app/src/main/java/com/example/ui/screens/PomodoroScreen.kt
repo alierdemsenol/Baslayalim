@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,8 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,16 +73,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.ExpandableSubjectChipsRow
 import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.PomodoroState
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -109,6 +113,7 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
 
     val toastEvent by viewModel.toastEvent.collectAsState()
     val context = LocalContext.current
+    val view = LocalView.current
 
     var showPaydosNoteDialog by remember { mutableStateOf(false) }
     var paydosNoteText by remember { mutableStateOf("") }
@@ -180,7 +185,10 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                         }
 
                         IconButton(
-                            onClick = { viewModel.toggleFocusLock(FocusModeTarget.POMODORO) },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                viewModel.toggleFocusLock(FocusModeTarget.POMODORO)
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -212,35 +220,14 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                     }
 
                     if (!isKarisik && (examTarget != "YKS" || pomoExamStage.isNotBlank())) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("pomo_subject_list")
-                        ) {
-                            items(availableSubjects, key = { it }) { subject ->
-                                val isSelected = selectedSubject == subject
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable { viewModel.selectSubject(subject) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = TranslationHelper.localizeSubject(subject, lang),
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        ),
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                        ExpandableSubjectChipsRow(
+                            subjects = availableSubjects,
+                            selectedSubject = selectedSubject,
+                            lang = lang,
+                            tagPrefix = "pomo_subject",
+                            onSelectSubject = { viewModel.selectSubject(it) },
+                            modifier = Modifier.testTag("pomo_subject_list")
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
@@ -320,7 +307,10 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                 when (pomodoroState) {
                     PomodoroState.IDLE -> {
                         Button(
-                            onClick = { viewModel.startPomodoroWork() },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                viewModel.startPomodoroWork()
+                            },
                             enabled = canStartPomodoro,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -340,7 +330,10 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
 
                     PomodoroState.WORKING -> {
                         Button(
-                            onClick = { viewModel.pausePomodoroWork() },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                viewModel.pausePomodoroWork()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
@@ -360,36 +353,50 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                     PomodoroState.WORK_PAUSED -> {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = { viewModel.resumePomodoroWork() },
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                    viewModel.resumePomodoroWork()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(50.dp)
                                     .testTag("pomo_resume_btn"),
                                 shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    TranslationHelper.getTranslation("btn_continue", lang),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    text = TranslationHelper.getTranslation("btn_continue", lang),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
                             Button(
-                                onClick = { viewModel.finishPomodoroEarly() },
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                    viewModel.finishPomodoroEarly()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(50.dp)
                                     .testTag("pomo_end_btn"),
                                 shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Icon(Icons.Filled.Stop, contentDescription = null)
+                                Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    TranslationHelper.getTranslation("btn_end", lang),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    text = TranslationHelper.getTranslation("btn_end", lang),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -495,17 +502,23 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                     }
 
                     PomodoroState.BREAKING -> {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = { viewModel.pausePomodoroBreak() },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1.1f)
                                     .height(52.dp),
-                                shape = RoundedCornerShape(50)
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
-                                Icon(Icons.Filled.Pause, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(TranslationHelper.getTranslation("pomo_pause_break", lang))
+                                Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("pomo_pause_break", lang),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             Button(
@@ -514,27 +527,39 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                                     .weight(1f)
                                     .height(52.dp),
                                 shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Icon(Icons.Filled.Stop, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(TranslationHelper.getTranslation("pomo_finish_session", lang))
+                                Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("pomo_finish_session", lang),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
 
                     PomodoroState.BREAK_PAUSED -> {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { viewModel.resumeBreakTimer() },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1.1f)
                                     .height(52.dp),
-                                shape = RoundedCornerShape(50)
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(TranslationHelper.getTranslation("pomo_resume_break", lang))
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = TranslationHelper.getTranslation("pomo_resume_break", lang),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             Button(
@@ -543,9 +568,15 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
                                     .weight(1f)
                                     .height(52.dp),
                                 shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Text(TranslationHelper.getTranslation("pomo_finish_session", lang))
+                                Text(
+                                    text = TranslationHelper.getTranslation("pomo_finish_session", lang),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -682,6 +713,7 @@ fun ExamStageSelectorRow(
         }
     }
 
+    val view = LocalView.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -704,7 +736,10 @@ fun ExamStageSelectorRow(
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    .clickable(enabled = enabled) { onSelectStage(code) }
+                    .clickable(enabled = enabled) {
+                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                        onSelectStage(code)
+                    }
                     .testTag("${tagPrefix}_$tagCode"),
                 contentAlignment = Alignment.Center
             ) {

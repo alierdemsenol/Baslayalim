@@ -428,7 +428,13 @@ object LocalSyncHelper {
                             val hostSessions = db.studySessionDao().getAllSessionsOnce()
                             val hostTimers = db.customTimerDao().getAllTimersOnce()
                             val hostNotes = db.dailyNoteDao().getAllNotesOnce()
-                            val hostJson = BackupHelper.createBackupJson(context, hostSessions, hostTimers, hostNotes)
+                            val hostJson = BackupHelper.createBackupJson(
+                                context = context,
+                                sessions = hostSessions,
+                                customTimers = hostTimers,
+                                dailyNotes = hostNotes,
+                                includeBooks = UserPreferences(context).includeBooksInSync
+                            )
 
                             writer.println(hostJson.length)
                             writer.print(hostJson)
@@ -534,7 +540,13 @@ object LocalSyncHelper {
             val localSessions = db.studySessionDao().getAllSessionsOnce()
             val localTimers = db.customTimerDao().getAllTimersOnce()
             val localNotes = db.dailyNoteDao().getAllNotesOnce()
-            val localJson = BackupHelper.createBackupJson(context, localSessions, localTimers, localNotes)
+            val localJson = BackupHelper.createBackupJson(
+                context = context,
+                sessions = localSessions,
+                customTimers = localTimers,
+                dailyNotes = localNotes,
+                includeBooks = UserPreferences(context).includeBooksInSync
+            )
             copyBackupToClipboard(context, localJson)
 
             emitStatus(onStatus, if (tr) "Cihaza bağlanılıyor ($hostIp)..." else "Connecting to device ($hostIp)...")

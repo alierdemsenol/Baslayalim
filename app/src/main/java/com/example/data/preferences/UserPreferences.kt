@@ -61,6 +61,15 @@ class UserPreferences(context: Context) {
         private const val KEY_LAST_REPORTED_WEEK = "key_last_reported_week"
         private const val KEY_LAST_REPORTED_MONTH = "key_last_reported_month"
         private const val KEY_CALIBRATED_0930_V7 = "key_calibrated_0930_v7"
+        private const val KEY_MOTIVATION_NOTIF_ENABLED = "key_motivation_notif_enabled"
+        private const val KEY_AGENDA_REMINDER_ENABLED = "key_agenda_reminder_enabled"
+        private const val KEY_LAST_MANUAL_AGENDA_SAVE_DATE = "key_last_manual_agenda_save_date"
+        private const val KEY_QUOTE_DEMOTED_DATE = "key_quote_demoted_date"
+        private const val KEY_MOTIVATION_NOTIF_HOUR = "key_motivation_notif_hour"
+        private const val KEY_MOTIVATION_NOTIF_MINUTE = "key_motivation_notif_minute"
+        private const val KEY_AGENDA_NOTIF_HOUR = "key_agenda_notif_hour"
+        private const val KEY_AGENDA_NOTIF_MINUTE = "key_agenda_notif_minute"
+        private const val KEY_INCLUDE_BOOKS_IN_SYNC = "key_include_books_in_sync"
 
         const val ROLE_STUDENT = "STUDENT"
         const val ROLE_PARENT = "PARENT"
@@ -161,15 +170,27 @@ class UserPreferences(context: Context) {
 
     var savedBooksJson: String
         get() = prefs.getString(KEY_SAVED_BOOKS, "[]") ?: "[]"
-        set(value) = prefs.edit().putString(KEY_SAVED_BOOKS, value).apply()
+        set(value) {
+            prefs.edit().putString(KEY_SAVED_BOOKS, value).commit()
+        }
+
+    var includeBooksInSync: Boolean
+        get() = prefs.getBoolean(KEY_INCLUDE_BOOKS_IN_SYNC, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_INCLUDE_BOOKS_IN_SYNC, value).commit()
+        }
 
     var parentSyncedPayloadJson: String
         get() = prefs.getString(KEY_PARENT_SYNCED_PAYLOAD, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_PARENT_SYNCED_PAYLOAD, value).apply()
+        set(value) {
+            prefs.edit().putString(KEY_PARENT_SYNCED_PAYLOAD, value).commit()
+        }
 
     var parentLastSyncAt: Long
         get() = prefs.getLong(KEY_PARENT_LAST_SYNC_AT, 0L)
-        set(value) = prefs.edit().putLong(KEY_PARENT_LAST_SYNC_AT, value).apply()
+        set(value) {
+            prefs.edit().putLong(KEY_PARENT_LAST_SYNC_AT, value).commit()
+        }
 
     var appThemeMode: String
         get() = prefs.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM"
@@ -283,6 +304,54 @@ class UserPreferences(context: Context) {
     var lastReportedMonthKey: String
         get() = prefs.getString(KEY_LAST_REPORTED_MONTH, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_REPORTED_MONTH, value).apply()
+
+    var isMotivationNotificationEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MOTIVATION_NOTIF_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_MOTIVATION_NOTIF_ENABLED, value).commit()
+        }
+
+    var isAgendaReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AGENDA_REMINDER_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AGENDA_REMINDER_ENABLED, value).commit()
+        }
+
+    var lastManualAgendaSaveDateStr: String
+        get() = prefs.getString(KEY_LAST_MANUAL_AGENDA_SAVE_DATE, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_LAST_MANUAL_AGENDA_SAVE_DATE, value).commit()
+        }
+
+    var quoteDemotedDateStr: String
+        get() = prefs.getString(KEY_QUOTE_DEMOTED_DATE, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_QUOTE_DEMOTED_DATE, value).commit()
+        }
+
+    var motivationNotifHour: Int
+        get() = prefs.getInt(KEY_MOTIVATION_NOTIF_HOUR, 6).coerceIn(0, 23)
+        set(value) {
+            prefs.edit().putInt(KEY_MOTIVATION_NOTIF_HOUR, value.coerceIn(0, 23)).commit()
+        }
+
+    var motivationNotifMinute: Int
+        get() = prefs.getInt(KEY_MOTIVATION_NOTIF_MINUTE, 0).coerceIn(0, 59)
+        set(value) {
+            prefs.edit().putInt(KEY_MOTIVATION_NOTIF_MINUTE, value.coerceIn(0, 59)).commit()
+        }
+
+    var agendaNotifHour: Int
+        get() = prefs.getInt(KEY_AGENDA_NOTIF_HOUR, 22).coerceIn(0, 23)
+        set(value) {
+            prefs.edit().putInt(KEY_AGENDA_NOTIF_HOUR, value.coerceIn(0, 23)).commit()
+        }
+
+    var agendaNotifMinute: Int
+        get() = prefs.getInt(KEY_AGENDA_NOTIF_MINUTE, 45).coerceIn(0, 59)
+        set(value) {
+            prefs.edit().putInt(KEY_AGENDA_NOTIF_MINUTE, value.coerceIn(0, 59)).commit()
+        }
 
     var isAmoledModeEnabled: Boolean
         get() = prefs.getBoolean(KEY_AMOLED_MODE, false)

@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -76,16 +77,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.SavedBookEntry
+import com.example.data.model.SavedBookHelper
+import com.example.ui.components.ExpandableSubjectChipsRow
 import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.StopwatchLap
 import com.example.ui.viewmodel.StudyViewModel
+import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
+import com.example.util.performAppHaptic
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
@@ -105,6 +114,7 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
     val examTarget by viewModel.examTarget.collectAsState()
     val ydtLanguage by viewModel.ydtLanguage.collectAsState()
     val savedBooks by viewModel.savedBooks.collectAsState()
+    val view = LocalView.current
     val availableSubjects = remember(userTrack, examTarget, stopwatchExamStage, ydtLanguage) {
         viewModel.getSubjectsForTrackAndStage(userTrack, examTarget, stopwatchExamStage, ydtLanguage)
     }
@@ -164,7 +174,10 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                 ) {
                     if (canFocusLock) {
                         IconButton(
-                            onClick = { viewModel.toggleFocusLock(FocusModeTarget.STOPWATCH) },
+                            onClick = {
+                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                viewModel.toggleFocusLock(FocusModeTarget.STOPWATCH)
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -200,40 +213,15 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
             }
 
             if (!isKarisik && (examTarget != "YKS" || stopwatchExamStage.isNotBlank())) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("stopwatch_subject_list")
-                ) {
-                    items(availableSubjects, key = { it }) { subject ->
-                        val isSelected = stopwatchSubject == subject
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable {
-                                    if (!isRunning) {
-                                        viewModel.setStopwatchSubject(subject)
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("stopwatch_subject_$subject")
-                        ) {
-                            Text(
-                                text = TranslationHelper.localizeSubject(subject, lang),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                ExpandableSubjectChipsRow(
+                    subjects = availableSubjects,
+                    selectedSubject = stopwatchSubject,
+                    lang = lang,
+                    tagPrefix = "stopwatch_subject",
+                    enabled = !isRunning,
+                    onSelectSubject = { viewModel.setStopwatchSubject(it) },
+                    modifier = Modifier.testTag("stopwatch_subject_list")
+                )
             }
 
             Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
@@ -261,11 +249,26 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                 canStart = canStartStopwatch,
                 elapsedMillisFlow = viewModel.stopwatchElapsedMillis,
                 lang = lang,
-                onStart = { viewModel.startStopwatch() },
-                onPause = { viewModel.pauseStopwatch() },
-                onLap = { viewModel.addStopwatchLap() },
-                onSave = { showSaveStageDialog = true },
-                onDelete = { viewModel.resetStopwatch() }
+                onStart = {
+                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                    viewModel.startStopwatch()
+                },
+                onPause = {
+                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                    viewModel.pauseStopwatch()
+                },
+                onLap = {
+                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                    viewModel.addStopwatchLap()
+                },
+                onSave = {
+                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                    showSaveStageDialog = true
+                },
+                onDelete = {
+                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                    viewModel.resetStopwatch()
+                }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -321,8 +324,14 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
         var beforeLastLapSubject by remember(showSaveStageDialog) { mutableStateOf<String?>(null) }
         var afterLastLapSubject by remember(showSaveStageDialog) { mutableStateOf<String?>(null) }
         var singleBookInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var singlePublisherInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var beforeLapBookInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var beforeLapPublisherInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var afterLapBookInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var afterLapPublisherInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var reviewTopicInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var testCountInput by remember(showSaveStageDialog) { mutableStateOf("") }
+        var questionCountInput by remember(showSaveStageDialog) { mutableStateOf("") }
 
         val canConfirmSave = when {
             dialogStage == "KARISIK" -> true
@@ -351,7 +360,7 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
+                        .heightIn(max = 480.dp)
                         .verticalScroll(rememberScrollState())
                         .testTag("stopwatch_save_stage_dialog")
                 ) {
@@ -407,12 +416,16 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                             StopwatchBookSwitchField(
                                 value = beforeLapBookInput,
                                 onValueChange = { beforeLapBookInput = it },
+                                publisherValue = beforeLapPublisherInput,
+                                onPublisherChange = { beforeLapPublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = "",
                                 subject = beforeLastLapSubject ?: "",
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "sw_before_book_input"
+                                testTag = "sw_before_book_input",
+                                publisherTag = "sw_before_publisher_input"
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             StopwatchOptionalLapSubjectSelector(
@@ -428,24 +441,32 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                             StopwatchBookSwitchField(
                                 value = afterLapBookInput,
                                 onValueChange = { afterLapBookInput = it },
+                                publisherValue = afterLapPublisherInput,
+                                onPublisherChange = { afterLapPublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = "",
                                 subject = afterLastLapSubject ?: "",
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "sw_after_book_input"
+                                testTag = "sw_after_book_input",
+                                publisherTag = "sw_after_publisher_input"
                             )
                         } else {
                             Spacer(modifier = Modifier.height(10.dp))
                             StopwatchBookSwitchField(
                                 value = singleBookInput,
                                 onValueChange = { singleBookInput = it },
+                                publisherValue = singlePublisherInput,
+                                onPublisherChange = { singlePublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = "",
                                 subject = "",
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "stopwatch_single_book_input"
+                                testTag = "stopwatch_single_book_input",
+                                publisherTag = "stopwatch_publisher_input"
                             )
                         }
                     } else if (examTarget != "YKS" || dialogStage.isNotBlank()) {
@@ -455,36 +476,15 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            dialogSubjects.forEach { subj ->
-                                val isSel = dialogSubject == subj
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isSel) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .clickable { dialogSubject = subj }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                        .testTag("stopwatch_dialog_subject_$subj")
-                                ) {
-                                    Text(
-                                        text = TranslationHelper.localizeSubject(subj, lang),
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        ),
-                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                        ExpandableSubjectChipsRow(
+                            subjects = dialogSubjects,
+                            selectedSubject = dialogSubject,
+                            lang = lang,
+                            tagPrefix = "stopwatch_dialog_subject",
+                            useFlowLayout = true,
+                            chipCornerRadiusDp = 14,
+                            onSelectSubject = { dialogSubject = it }
+                        )
 
                         if (laps.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(12.dp))
@@ -503,18 +503,22 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                                 sectionTag = "stopwatch_mode_before_lap_section",
                                 tagPrefix = "sw_before_lap",
                                 onSelect = { beforeLastLapSubject = it },
-                                defaultNoneLabel = TranslationHelper.localizeSubject(dialogSubject, lang)
+                                defaultNoneLabel = TranslationHelper.localizeSubject(dialogSubject, lang, userTrack)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             StopwatchBookSwitchField(
                                 value = beforeLapBookInput,
                                 onValueChange = { beforeLapBookInput = it },
+                                publisherValue = beforeLapPublisherInput,
+                                onPublisherChange = { beforeLapPublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = if (examTarget == "YKS") dialogStage else "",
                                 subject = beforeLastLapSubject ?: dialogSubject,
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "sw_before_book_input"
+                                testTag = "sw_before_book_input",
+                                publisherTag = "sw_before_publisher_input"
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             StopwatchOptionalLapSubjectSelector(
@@ -525,30 +529,92 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                                 sectionTag = "stopwatch_mode_after_lap_section",
                                 tagPrefix = "sw_after_lap",
                                 onSelect = { afterLastLapSubject = it },
-                                defaultNoneLabel = TranslationHelper.localizeSubject(dialogSubject, lang)
+                                defaultNoneLabel = TranslationHelper.localizeSubject(dialogSubject, lang, userTrack)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             StopwatchBookSwitchField(
                                 value = afterLapBookInput,
                                 onValueChange = { afterLapBookInput = it },
+                                publisherValue = afterLapPublisherInput,
+                                onPublisherChange = { afterLapPublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = if (examTarget == "YKS") dialogStage else "",
                                 subject = afterLastLapSubject ?: dialogSubject,
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "sw_after_book_input"
+                                testTag = "sw_after_book_input",
+                                publisherTag = "sw_after_publisher_input"
                             )
                         } else {
                             Spacer(modifier = Modifier.height(12.dp))
                             StopwatchBookSwitchField(
                                 value = singleBookInput,
                                 onValueChange = { singleBookInput = it },
+                                publisherValue = singlePublisherInput,
+                                onPublisherChange = { singlePublisherInput = it },
                                 savedBooks = savedBooks,
                                 examStage = if (examTarget == "YKS") dialogStage else "",
                                 subject = dialogSubject,
+                                lang = lang,
                                 label = TranslationHelper.getTranslation("agenda_book_label", lang),
                                 hint = TranslationHelper.getTranslation("agenda_book_hint", lang),
-                                testTag = "stopwatch_single_book_input"
+                                testTag = "stopwatch_single_book_input",
+                                publisherTag = "stopwatch_publisher_input"
+                            )
+                        }
+                    }
+
+                    if (dialogStage == "KARISIK" || examTarget != "YKS" || dialogStage.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = reviewTopicInput,
+                            onValueChange = { reviewTopicInput = it },
+                            label = { Text(TranslationHelper.getTranslation("sw_review_topic_optional", lang)) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("stopwatch_review_topic_input"),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = testCountInput,
+                                onValueChange = { raw -> testCountInput = raw.filter { it.isDigit() }.take(3) },
+                                label = {
+                                    Text(
+                                        text = TranslationHelper.getTranslation("sw_test_count_optional", lang),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("stopwatch_test_count_input"),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = questionCountInput,
+                                onValueChange = { raw -> questionCountInput = raw.filter { it.isDigit() }.take(4) },
+                                label = {
+                                    Text(
+                                        text = TranslationHelper.getTranslation("sw_question_count_optional", lang),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("stopwatch_question_count_input"),
+                                shape = RoundedCornerShape(12.dp)
                             )
                         }
                     }
@@ -557,14 +623,20 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
+                        performAppHaptic(view, AppHapticTone.CONFIRM)
                         val finalStage = if (examTarget == "YKS") dialogStage else ""
                         val finalSubject = if (finalStage == "KARISIK") "Karışık" else dialogSubject
                         val hasCustomLapSelection = laps.isNotEmpty() && (
                             beforeLastLapSubject != null ||
                                 afterLastLapSubject != null ||
                                 beforeLapBookInput.isNotBlank() ||
-                                afterLapBookInput.isNotBlank()
+                                beforeLapPublisherInput.isNotBlank() ||
+                                afterLapBookInput.isNotBlank() ||
+                                afterLapPublisherInput.isNotBlank()
                             )
+                        val parsedTestCount = testCountInput.toIntOrNull() ?: 0
+                        val parsedQuestionCount = questionCountInput.toIntOrNull() ?: 0
+                        val cleanReview = reviewTopicInput.trim()
 
                         showSaveStageDialog = false
                         viewModel.setStopwatchExamStage(finalStage)
@@ -579,22 +651,37 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                             val bSubj = beforeLastLapSubject ?: finalSubject
                             val aSubj = afterLastLapSubject ?: finalSubject
                             val bBook = beforeLapBookInput.trim()
+                            val bPub = beforeLapPublisherInput.trim()
                             val aBook = afterLapBookInput.trim()
-                            val (segments, books) = when {
-                                effAfterSec <= 0L -> listOf(bSubj to totalSec) to listOf(bBook)
-                                bSubj == aSubj && bBook == aBook -> listOf(bSubj to totalSec) to listOf(bBook)
-                                else -> listOf(bSubj to effBeforeSec, aSubj to effAfterSec) to listOf(bBook, aBook)
+                            val aPub = afterLapPublisherInput.trim()
+                            val (segments, books, pubs) = when {
+                                effAfterSec <= 0L -> Triple(listOf(bSubj to totalSec), listOf(bBook), listOf(bPub))
+                                bSubj == aSubj && bBook == aBook && bPub == aPub ->
+                                    Triple(listOf(bSubj to totalSec), listOf(bBook), listOf(bPub))
+                                else -> Triple(
+                                    listOf(bSubj to effBeforeSec, aSubj to effAfterSec),
+                                    listOf(bBook, aBook),
+                                    listOf(bPub, aPub)
+                                )
                             }
                             viewModel.stopAndSaveStopwatchSegments(
                                 segments = segments,
                                 examStageOverride = finalStage,
-                                segmentBooks = books
+                                segmentBooks = books,
+                                segmentPublishers = pubs,
+                                reviewTopicOverride = cleanReview,
+                                testCountOverride = parsedTestCount,
+                                questionCountOverride = parsedQuestionCount
                             )
                         } else {
                             viewModel.stopAndSaveStopwatch(
                                 examStageOverride = finalStage,
                                 subjectOverride = finalSubject,
-                                sourceBookOverride = singleBookInput.trim()
+                                sourceBookOverride = singleBookInput.trim(),
+                                publisherOverride = singlePublisherInput.trim(),
+                                reviewTopicOverride = cleanReview,
+                                testCountOverride = parsedTestCount,
+                                questionCountOverride = parsedQuestionCount
                             )
                         }
                     },
@@ -623,38 +710,66 @@ private fun formatSegmentDuration(totalSeconds: Long): String {
 private fun StopwatchBookSwitchField(
     value: String,
     onValueChange: (String) -> Unit,
-    savedBooks: List<com.example.data.model.SavedBookEntry>,
+    publisherValue: String,
+    onPublisherChange: (String) -> Unit,
+    savedBooks: List<SavedBookEntry>,
     examStage: String,
     subject: String,
+    lang: String,
     label: String,
     hint: String,
-    testTag: String
+    testTag: String,
+    publisherTag: String
 ) {
-    val suggestions = remember(savedBooks, examStage, subject, value) {
-        com.example.data.model.SavedBookHelper.filterSuggestions(
+    val combinedQuery = SavedBookHelper.formatCombinedName(publisherValue, value)
+    val suggestions = remember(savedBooks, examStage, subject, combinedQuery) {
+        SavedBookHelper.filterSuggestionEntries(
             savedBooks = savedBooks,
             examStage = examStage,
             subject = subject,
-            query = value
+            query = combinedQuery
         )
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            placeholder = { Text(hint) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(testTag),
-            shape = RoundedCornerShape(12.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = publisherValue,
+                onValueChange = onPublisherChange,
+                label = {
+                    Text(
+                        text = TranslationHelper.getTranslation("sw_publisher_optional", lang),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                placeholder = { Text(TranslationHelper.getTranslation("bookshelf_publisher_hint", lang)) },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(0.95f)
+                    .testTag(publisherTag),
+                shape = RoundedCornerShape(12.dp)
+            )
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text(hint) },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1.25f)
+                    .testTag(testTag),
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
         if (suggestions.isNotEmpty()) {
             Spacer(modifier = Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(suggestions, key = { "${testTag}_$it" }) { bookTitle ->
-                    val isPicked = value == bookTitle
+                items(suggestions, key = { "${testTag}_${it.publisher}_${it.bookName}_${it.examStage}_${it.subject}" }) { entry ->
+                    val displayTitle = entry.displayFullTitle()
+                    val isPicked = value == entry.bookName && publisherValue == entry.publisher
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -662,7 +777,15 @@ private fun StopwatchBookSwitchField(
                                 if (isPicked) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.primaryContainer
                             )
-                            .clickable { onValueChange(if (isPicked) "" else bookTitle) }
+                            .clickable {
+                                if (isPicked) {
+                                    onValueChange("")
+                                    onPublisherChange("")
+                                } else {
+                                    onPublisherChange(entry.publisher)
+                                    onValueChange(entry.bookName)
+                                }
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -675,7 +798,7 @@ private fun StopwatchBookSwitchField(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = bookTitle,
+                                text = displayTitle,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (isPicked) MaterialTheme.colorScheme.onPrimary
                                 else MaterialTheme.colorScheme.onPrimaryContainer
@@ -710,51 +833,20 @@ private fun StopwatchOptionalLapSubjectSelector(
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            item(key = "none") {
-                val isSel = selectedSubject == null
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (isSel) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .clickable { onSelect(null) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("${tagPrefix}_none")
-                ) {
-                    Text(
-                        text = defaultNoneLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                        color = if (isSel) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            items(subjects, key = { it }) { subj ->
-                val isSel = selectedSubject == subj
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (isSel) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .clickable { onSelect(if (isSel) null else subj) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("${tagPrefix}_$subj")
-                ) {
-                    Text(
-                        text = TranslationHelper.localizeSubject(subj, lang),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
+        ExpandableSubjectChipsRow(
+            subjects = subjects,
+            selectedSubject = selectedSubject,
+            lang = lang,
+            tagPrefix = tagPrefix,
+            useFlowLayout = true,
+            leadingNoneLabel = defaultNoneLabel,
+            isNoneSelected = selectedSubject == null,
+            onSelectNone = { onSelect(null) },
+            noneTag = "${tagPrefix}_none",
+            chipFontSize = 11.sp,
+            chipCornerRadiusDp = 14,
+            onSelectSubject = { subj -> onSelect(if (selectedSubject == subj) null else subj) }
+        )
     }
 }
 
@@ -839,11 +931,17 @@ private fun StopwatchActionControls(
                     .weight(1f)
                     .height(48.dp)
                     .testTag("stopwatch_pause_btn"),
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
-                Icon(Icons.Filled.Pause, contentDescription = null)
+                Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(TranslationHelper.getTranslation("stopwatch_pause", lang))
+                Text(
+                    text = TranslationHelper.getTranslation("stopwatch_pause", lang),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Button(
@@ -853,41 +951,61 @@ private fun StopwatchActionControls(
                     .height(48.dp)
                     .testTag("stopwatch_lap_btn"),
                 shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary
                 )
             ) {
-                Icon(Icons.Filled.Flag, contentDescription = null)
+                Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(TranslationHelper.getTranslation("stopwatch_lap", lang))
+                Text(
+                    text = TranslationHelper.getTranslation("stopwatch_lap", lang),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else {
             Button(
                 onClick = onStart,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.95f)
                     .height(48.dp)
                     .testTag("stopwatch_resume_btn"),
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(TranslationHelper.getTranslation("stopwatch_resume", lang))
+                Text(
+                    text = TranslationHelper.getTranslation("stopwatch_resume", lang),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Button(
                 onClick = onSave,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.25f)
                     .height(48.dp)
                     .testTag("stopwatch_save_btn"),
                 shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Icon(Icons.Filled.Save, contentDescription = null)
+                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(TranslationHelper.getTranslation("stopwatch_stop_save", lang))
+                Text(
+                    text = TranslationHelper.getTranslation("stopwatch_stop_save", lang),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             OutlinedButton(

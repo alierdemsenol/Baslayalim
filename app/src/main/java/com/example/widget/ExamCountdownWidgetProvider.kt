@@ -169,9 +169,10 @@ class ExamCountdownWidgetProvider : AppWidgetProvider() {
         views.setViewVisibility(R.id.widget_icon_flame, if (isUltraNarrow) View.GONE else View.VISIBLE)
 
         if (items.isNotEmpty()) {
+            val isParent = UserPreferences(context).userRole == UserPreferences.ROLE_PARENT
             val idx = resolveSavedIndex(prefs, widgetId, items)
             val current = items[idx]
-            val daysText = ExamWidgetUpdater.formatCountdownText(current.title, current.daysRemaining, isTr)
+            val daysText = ExamWidgetUpdater.formatCountdownText(current.title, current.daysRemaining, isTr, isParent = isParent)
             views.setTextViewText(R.id.widget_days_text, daysText)
             views.setTextViewText(R.id.widget_exam_title, "${current.title} • ${idx + 1}/${items.size}")
             views.setTextViewText(R.id.widget_exam_date, current.formattedDate)

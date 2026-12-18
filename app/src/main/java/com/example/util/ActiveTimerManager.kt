@@ -695,6 +695,7 @@ object ActiveTimerManager {
         val now = System.currentTimeMillis()
         val cur = ensureInitialized(context)
         val lang = UserPreferences.resolveSystemLanguage()
+        val userTrack = UserPreferences(context).userTrack
 
         // 1. Check Custom Timer expiration
         if (cur.customTimer.isRunning && cur.customTimer.currentRemainingSeconds(now) <= 0) {
@@ -705,7 +706,7 @@ object ActiveTimerManager {
             val label = if (tm.isDenemeMode) {
                 "${TranslationHelper.getTranslation("notif_deneme_prefix", lang)}: ${TranslationHelper.localizeDenemeOption(tm.denemeType, lang)}"
             } else {
-                "${TranslationHelper.getTranslation("notif_timer_prefix", lang)}: ${TranslationHelper.localizeSubject(tm.subject, lang)}"
+                "${TranslationHelper.getTranslation("notif_timer_prefix", lang)}: ${TranslationHelper.localizeSubject(tm.subject, lang, userTrack)}"
             }
             ioScope.launch {
                 try {
@@ -784,7 +785,7 @@ object ActiveTimerManager {
                 )
             }
             AppActionLogger.logAction(context, "POMODORO", "block_done blocks=$newBlocks")
-            val locSubj = TranslationHelper.localizeSubject(pm.subject, lang)
+            val locSubj = TranslationHelper.localizeSubject(pm.subject, lang, userTrack)
             NotificationHelper.triggerVibrationWarning(context)
             NotificationHelper.showTimerNotification(
                 context = context,
@@ -888,13 +889,14 @@ object ActiveTimerManager {
     fun buildCurrentNotificationContent(context: Context, snap: ActiveTimerSnapshot): NotificationSpec? {
         val now = System.currentTimeMillis()
         val lang = UserPreferences.resolveSystemLanguage()
+        val userTrack = UserPreferences(context).userTrack
         return when (snap.activeNotificationMode) {
             "STOPWATCH" -> {
                 val sw = snap.stopwatch
                 if (!sw.active && !sw.isRunning) return null
                 val secs = (sw.currentElapsedMillis(now) / 1000L).toInt()
                 val locSubj = if (sw.subject.isNotBlank()) {
-                    TranslationHelper.localizeSubject(sw.subject, lang)
+                    TranslationHelper.localizeSubject(sw.subject, lang, userTrack)
                 } else {
                     TranslationHelper.getTranslation("widget_no_subject", lang)
                 }
@@ -918,7 +920,7 @@ object ActiveTimerManager {
                 val baseLabel = if (tm.isDenemeMode) {
                     "${TranslationHelper.getTranslation("notif_deneme_prefix", lang)}: ${TranslationHelper.localizeDenemeOption(tm.denemeType, lang)}"
                 } else {
-                    "${TranslationHelper.getTranslation("notif_timer_prefix", lang)}: ${TranslationHelper.localizeSubject(tm.subject, lang)}"
+                    "${TranslationHelper.getTranslation("notif_timer_prefix", lang)}: ${TranslationHelper.localizeSubject(tm.subject, lang, userTrack)}"
                 }
                 val title = if (tm.isRunning) baseLabel else "$baseLabel (${TranslationHelper.getTranslation("pomo_state_paused", lang)})"
                 NotificationSpec(
@@ -932,7 +934,7 @@ object ActiveTimerManager {
             "POMODORO" -> {
                 val pm = snap.pomodoro
                 val rem = pm.currentRemainingSeconds(now)
-                val locSubj = TranslationHelper.localizeSubject(pm.subject, lang)
+                val locSubj = TranslationHelper.localizeSubject(pm.subject, lang, userTrack)
                 when (pm.stateName) {
                     "WORKING" -> NotificationSpec(
                         title = "${TranslationHelper.getTranslation("notif_pomo_running", lang)}: $locSubj",

@@ -134,10 +134,15 @@ object ExamWidgetUpdater {
         views.setInt(R.id.widget_bg_border_layer, "setImageAlpha", 255)
     }
 
-    fun formatCountdownText(examTitleOrKey: String, daysRemaining: Long, isTr: Boolean): String {
+    fun formatCountdownText(
+        examTitleOrKey: String,
+        daysRemaining: Long,
+        isTr: Boolean,
+        isParent: Boolean = false
+    ): String {
         val isMsu = examTitleOrKey.contains("MSÜ", ignoreCase = true) ||
             examTitleOrKey.contains("MSU", ignoreCase = true)
-        return if (isMsu) {
+        return if (isMsu && !isParent) {
             if (isTr) "Şafak $daysRemaining" else "$daysRemaining days left"
         } else {
             if (isTr) "$daysRemaining gün kaldı" else "$daysRemaining days left"
