@@ -8,11 +8,11 @@
   <a href="README.md">English</a> | Türkçe
 </p>
 
-**Başlayalım**, YKS (MSÜ, TYT, AYT, YDT), LGS ve KPSS sınavlarına hazırlanan öğrenciler için Kotlin ve Jetpack Compose ile geliştirilmiş, çevrimdışı öncelikli, reklamsız ve açık kaynaklı bir Android çalışma sayacı ve sınav planlayıcı uygulamasıdır.
+**Başlayalım**, YKS, LGS ve KPSS sınavlarına hazırlanan öğrenciler için Kotlin ve Jetpack Compose ile geliştirilmiş, çevrimdışı öncelikli, reklamsız ve açık kaynaklı bir Android çalışma sayacı ve sınav planlayıcı uygulamasıdır.
 
 - **APK İndir:** [GitHub Sürüm Notları](https://github.com/alierdemsenol/Baslayalim/releases)
 - **Geliştirici:** [Ali Erdem Şenol](https://github.com/alierdemsenol)
-- **Paket Kimliği:** `com.alierdemsenol.baslayalim`
+- **Paket Adı:** `com.alierdemsenol.baslayalim`
 
 ## Lisans
 
