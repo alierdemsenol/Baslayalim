@@ -32,6 +32,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,9 +120,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -131,6 +134,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.preferences.UserPreferences
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
@@ -1325,20 +1329,20 @@ fun SettingsScreen(
 
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(72.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
+                                    .background(Color.Black),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Timer,
-                                    contentDescription = "Başlayalım Logo",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(36.dp)
+                                Image(
+                                    painter = painterResource(id = R.drawable.app_icon_pencil),
+                                    contentDescription = "Başlayalım",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(56.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
                                 text = TranslationHelper.getTranslation("app_name", lang),
@@ -1346,7 +1350,38 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    TranslationHelper.getTranslation("about_footer_fmt", lang),
+                                    BuildConfig.VERSION_NAME
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                        if (!devOptionsUnlocked) {
+                                            versionTapCount += 1
+                                            if (versionTapCount >= 7) {
+                                                devOptionsUnlocked = true
+                                                performAppHaptic(view, AppHapticTone.CONFIRM)
+                                                Toast.makeText(
+                                                    context,
+                                                    TranslationHelper.getTranslation("dev_options_unlocked", lang),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("settings_license_footer")
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             if (devOptionsUnlocked) {
                                 OutlinedButton(
@@ -1372,7 +1407,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
 
-                            Button(
+                            OutlinedButton(
                                 enabled = !isCheckingUpdates,
                                 onClick = {
                                     performAppHaptic(view, AppHapticTone.KEY_TAP)
@@ -1411,14 +1446,14 @@ fun SettingsScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(TranslationHelper.getTranslation("update_checking", lang))
                                 } else {
                                     Icon(Icons.Filled.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(TranslationHelper.getTranslation("check_updates_btn", lang), fontWeight = FontWeight.SemiBold)
+                                    Text(TranslationHelper.getTranslation("check_updates_btn", lang))
                                 }
                             }
 
@@ -1465,39 +1500,6 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    TranslationHelper.getTranslation("about_footer_fmt", lang),
-                                    BuildConfig.VERSION_NAME
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
-                                        if (!devOptionsUnlocked) {
-                                            versionTapCount += 1
-                                            if (versionTapCount >= 7) {
-                                                devOptionsUnlocked = true
-                                                performAppHaptic(view, AppHapticTone.CONFIRM)
-                                                Toast.makeText(
-                                                    context,
-                                                    TranslationHelper.getTranslation("dev_options_unlocked", lang),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                                    .testTag("settings_license_footer")
-                            )
                         }
                     }
                 }

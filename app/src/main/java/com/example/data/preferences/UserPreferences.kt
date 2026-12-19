@@ -61,6 +61,7 @@ class UserPreferences(context: Context) {
         private const val KEY_LAST_REPORTED_WEEK = "key_last_reported_week"
         private const val KEY_LAST_REPORTED_MONTH = "key_last_reported_month"
         private const val KEY_CALIBRATED_0930_V7 = "key_calibrated_0930_v7"
+        private const val KEY_CALIBRATED_0000_V9 = "key_calibrated_0000_v9"
         private const val KEY_MOTIVATION_NOTIF_ENABLED = "key_motivation_notif_enabled"
         private const val KEY_AGENDA_REMINDER_ENABLED = "key_agenda_reminder_enabled"
         private const val KEY_LAST_MANUAL_AGENDA_SAVE_DATE = "key_last_manual_agenda_save_date"
@@ -82,27 +83,27 @@ class UserPreferences(context: Context) {
         }
 
         fun defaultTytExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JUNE, 19, 9, 30, 0)
+            set(2027, Calendar.JUNE, 19, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultAytExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JUNE, 20, 9, 30, 0)
+            set(2027, Calendar.JUNE, 20, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultMsuExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.MARCH, 20, 9, 30, 0)
+            set(2027, Calendar.MARCH, 20, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultLgsExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JUNE, 6, 9, 30, 0)
+            set(2027, Calendar.JUNE, 6, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
         fun defaultKpssExamMillis(): Long = Calendar.getInstance().apply {
-            set(2027, Calendar.JULY, 18, 10, 15, 0)
+            set(2027, Calendar.JULY, 18, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
@@ -110,29 +111,55 @@ class UserPreferences(context: Context) {
     init {
         if (!prefs.getBoolean(KEY_CALIBRATED_0930_V7, false)) {
             val edit = prefs.edit()
-            val legacyTyt = Calendar.getInstance().apply {
-                set(2027, Calendar.JUNE, 19, 10, 15, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val legacyAyt = Calendar.getInstance().apply {
-                set(2027, Calendar.JUNE, 20, 10, 15, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val legacyMsu = Calendar.getInstance().apply {
-                set(2027, Calendar.MARCH, 20, 10, 15, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            if (!prefs.contains(KEY_TYT_EXAM_DATE) || prefs.getLong(KEY_TYT_EXAM_DATE, 0L) == legacyTyt) {
-                edit.putLong(KEY_TYT_EXAM_DATE, defaultTytExamMillis())
-            }
-            if (!prefs.contains(KEY_AYT_EXAM_DATE) || prefs.getLong(KEY_AYT_EXAM_DATE, 0L) == legacyAyt) {
-                edit.putLong(KEY_AYT_EXAM_DATE, defaultAytExamMillis())
-            }
-            if (!prefs.contains(KEY_MSU_EXAM_DATE) || prefs.getLong(KEY_MSU_EXAM_DATE, 0L) == legacyMsu) {
-                edit.putLong(KEY_MSU_EXAM_DATE, defaultMsuExamMillis())
-            }
             edit.putString(KEY_ACCENT_COLOR, UNIFIED_PINK_HEX)
             edit.putBoolean(KEY_CALIBRATED_0930_V7, true)
+            edit.apply()
+        }
+        if (!prefs.getBoolean(KEY_CALIBRATED_0000_V9, false)) {
+            val edit = prefs.edit()
+            fun examMs(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+                Calendar.getInstance().apply {
+                    set(year, month, day, hour, minute, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+
+            val tytLegacy = setOf(
+                examMs(2027, Calendar.JUNE, 19, 9, 30),
+                examMs(2027, Calendar.JUNE, 19, 10, 15)
+            )
+            val aytLegacy = setOf(
+                examMs(2027, Calendar.JUNE, 20, 9, 30),
+                examMs(2027, Calendar.JUNE, 20, 10, 15)
+            )
+            val msuLegacy = setOf(
+                examMs(2027, Calendar.MARCH, 20, 9, 30),
+                examMs(2027, Calendar.MARCH, 20, 10, 15)
+            )
+            val lgsLegacy = setOf(
+                examMs(2027, Calendar.JUNE, 6, 9, 30),
+                examMs(2027, Calendar.JUNE, 6, 10, 15)
+            )
+            val kpssLegacy = setOf(
+                examMs(2027, Calendar.JULY, 18, 10, 15),
+                examMs(2027, Calendar.JULY, 18, 9, 30)
+            )
+
+            if (!prefs.contains(KEY_TYT_EXAM_DATE) || prefs.getLong(KEY_TYT_EXAM_DATE, 0L) in tytLegacy) {
+                edit.putLong(KEY_TYT_EXAM_DATE, defaultTytExamMillis())
+            }
+            if (!prefs.contains(KEY_AYT_EXAM_DATE) || prefs.getLong(KEY_AYT_EXAM_DATE, 0L) in aytLegacy) {
+                edit.putLong(KEY_AYT_EXAM_DATE, defaultAytExamMillis())
+            }
+            if (!prefs.contains(KEY_MSU_EXAM_DATE) || prefs.getLong(KEY_MSU_EXAM_DATE, 0L) in msuLegacy) {
+                edit.putLong(KEY_MSU_EXAM_DATE, defaultMsuExamMillis())
+            }
+            if (!prefs.contains(KEY_LGS_EXAM_DATE) || prefs.getLong(KEY_LGS_EXAM_DATE, 0L) in lgsLegacy) {
+                edit.putLong(KEY_LGS_EXAM_DATE, defaultLgsExamMillis())
+            }
+            if (!prefs.contains(KEY_KPSS_EXAM_DATE) || prefs.getLong(KEY_KPSS_EXAM_DATE, 0L) in kpssLegacy) {
+                edit.putLong(KEY_KPSS_EXAM_DATE, defaultKpssExamMillis())
+            }
+            edit.putBoolean(KEY_CALIBRATED_0000_V9, true)
             edit.apply()
         }
     }

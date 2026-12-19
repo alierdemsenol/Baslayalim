@@ -103,6 +103,8 @@ import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
 import com.example.util.TranslationHelper
 import com.example.util.performAppHaptic
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
@@ -113,7 +115,9 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
     val stopwatchSubject by viewModel.stopwatchSubject.collectAsState()
     val stopwatchExamStage by viewModel.stopwatchExamStage.collectAsState()
     val isRunning by viewModel.stopwatchIsRunning.collectAsState()
-    val elapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
+    val hasElapsed by remember(viewModel) {
+        viewModel.stopwatchElapsedMillis.map { it > 0L }.distinctUntilChanged()
+    }.collectAsState(initial = viewModel.stopwatchElapsedMillis.value > 0L)
     val laps by viewModel.stopwatchLaps.collectAsState()
     val focusLockedTarget by viewModel.focusLockedTarget.collectAsState()
     val saveDialogTrigger by viewModel.openStopwatchSaveDialogTrigger.collectAsState()
@@ -146,7 +150,7 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
         stopwatchSubject.isNotBlank()
     }
     val isFocusLocked = focusLockedTarget == FocusModeTarget.STOPWATCH
-    val canFocusLock = isRunning || elapsedMillis > 0L
+    val canFocusLock = isRunning || hasElapsed
 
     BoxWithConstraints(
         modifier = Modifier
@@ -369,6 +373,7 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
     }
 
     if (showSaveStageDialog) {
+        val elapsedMillis = remember(showSaveStageDialog, laps) { viewModel.stopwatchElapsedMillis.value }
         var dialogStage by remember(showSaveStageDialog, stopwatchExamStage) {
             mutableStateOf(viewModel.normalizeStageForTrack(stopwatchExamStage, allowMixed = true))
         }
@@ -399,7 +404,6 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
         var afterLapBookInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var afterLapPublisherInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var reviewTopicInput by remember(showSaveStageDialog) { mutableStateOf("") }
-        var reviewCountInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var testCountInput by remember(showSaveStageDialog) { mutableStateOf("") }
         var questionCountInput by remember(showSaveStageDialog) { mutableStateOf("") }
 
@@ -425,15 +429,9 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                     afterLapBookInput.isNotBlank() ||
                     afterLapPublisherInput.isNotBlank()
                 )
-            val parsedReviewCount = (reviewCountInput.toIntOrNull() ?: 0).coerceAtLeast(0)
             val parsedTestCount = (testCountInput.toIntOrNull() ?: 0).coerceAtLeast(0)
             val parsedQuestionCount = (questionCountInput.toIntOrNull() ?: 0).coerceAtLeast(0)
-            val rawReview = reviewTopicInput.trim()
-            val cleanReview = when {
-                parsedReviewCount > 0 && rawReview.isNotBlank() -> "$rawReview ($parsedReviewCount ${TranslationHelper.getTranslation("sw_review_count_label", lang)})"
-                parsedReviewCount > 0 -> "$parsedReviewCount ${TranslationHelper.getTranslation("sw_review_count_label", lang)}"
-                else -> rawReview
-            }
+            val cleanReview = reviewTopicInput.trim()
 
             showSaveStageDialog = false
             viewModel.setStopwatchExamStage(finalStage)
@@ -699,17 +697,6 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                StopwatchStepperRow(
-                    label = TranslationHelper.getTranslation("sw_review_count_label", lang),
-                    value = reviewCountInput,
-                    onValueChange = { reviewCountInput = it },
-                    minusTag = "stopwatch_review_minus_btn",
-                    inputTag = "stopwatch_review_count_input",
-                    plusTag = "stopwatch_review_plus_btn",
-                    maxDigits = 3,
-                    maxValue = 999
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 StopwatchStepperRow(
                     label = TranslationHelper.getTranslation("sw_question_count_optional", lang),
                     value = questionCountInput,
@@ -1038,7 +1025,8 @@ private fun StopwatchClockCard(
                 else String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, millis),
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontWeight = FontWeight.Light,
-                    fontSize = if (hours > 0) 36.sp else 46.sp
+                    fontSize = if (hours > 0) 36.sp else 46.sp,
+                    fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1058,8 +1046,9 @@ private fun StopwatchActionControls(
     onSave: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val elapsedMillis by elapsedMillisFlow.collectAsState()
-    val hasElapsed = elapsedMillis > 0L
+    val hasElapsed by remember(elapsedMillisFlow) {
+        elapsedMillisFlow.map { it > 0L }.distinctUntilChanged()
+    }.collectAsState(initial = elapsedMillisFlow.value > 0L)
 
     Row(
         modifier = Modifier.fillMaxWidth(),

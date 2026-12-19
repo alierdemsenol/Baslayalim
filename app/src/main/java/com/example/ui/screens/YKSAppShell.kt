@@ -167,6 +167,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal fun computeFocusOverlayBrightness(
@@ -212,7 +214,9 @@ fun YKSAppShell(
     val timerIsRunning by viewModel.timerIsRunning.collectAsState()
     val timerIsPaused by viewModel.timerIsPaused.collectAsState()
     val stopwatchIsRunning by viewModel.stopwatchIsRunning.collectAsState()
-    val stopwatchElapsedMillis by viewModel.stopwatchElapsedMillis.collectAsState()
+    val stopwatchHasElapsed by remember(viewModel) {
+        viewModel.stopwatchElapsedMillis.map { it > 0L }.distinctUntilChanged()
+    }.collectAsState(initial = viewModel.stopwatchElapsedMillis.value > 0L)
     val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
     val widgetSubjectPickerTrigger by viewModel.openWidgetSubjectPickerTrigger.collectAsState()
     val pendingIncomingSync by viewModel.pendingIncomingSync.collectAsState()
@@ -302,7 +306,7 @@ fun YKSAppShell(
                     pomodoroState == PomodoroState.BREAKING ||
                     pomodoroState == PomodoroState.BREAK_PAUSED
                 )
-            FocusModeTarget.STOPWATCH -> selectedTabItem == 2 && (stopwatchIsRunning || stopwatchElapsedMillis > 0L)
+            FocusModeTarget.STOPWATCH -> selectedTabItem == 2 && (stopwatchIsRunning || stopwatchHasElapsed)
             null -> false
         }
 
@@ -1232,7 +1236,8 @@ private fun DarkFocusFullscreenOverlay(
                                     text = timeText,
                                     style = MaterialTheme.typography.displayLarge.copy(
                                         fontWeight = FontWeight.Light,
-                                        fontSize = if (hours > 0) 34.sp else 44.sp
+                                        fontSize = if (hours > 0) 34.sp else 44.sp,
+                                        fontFeatureSettings = "tnum"
                                     ),
                                     color = Color.White,
                                     modifier = Modifier.testTag("dark_focus_time_text")

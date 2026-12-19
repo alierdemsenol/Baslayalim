@@ -976,12 +976,12 @@ class AppUiTest {
         scrollVerticalListToTag("settings_license_footer")
         composeTestRule.onNodeWithTag("bug_report_btn").assertIsDisplayed()
 
+        val footerY = composeTestRule.onNodeWithTag("settings_license_footer").fetchSemanticsNode().boundsInRoot.top
         val bugY = composeTestRule.onNodeWithTag("bug_report_btn").fetchSemanticsNode().boundsInRoot.top
         val updY = composeTestRule.onNodeWithTag("check_updates_btn").fetchSemanticsNode().boundsInRoot.top
         val ghY = composeTestRule.onNodeWithTag("github_releases_btn").fetchSemanticsNode().boundsInRoot.top
         val devY = composeTestRule.onNodeWithTag("developer_apps_btn").fetchSemanticsNode().boundsInRoot.top
-        val footerY = composeTestRule.onNodeWithTag("settings_license_footer").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(bugY < updY && updY < ghY && ghY < devY && devY < footerY)
+        assertTrue(footerY < bugY && bugY < updY && updY < ghY && ghY < devY)
     }
 
     @Test
@@ -2078,7 +2078,7 @@ class AppUiTest {
     }
 
     @Test
-    fun `exam dates default to exact 0930 times for TYT Jun 19 AYT Jun 20 and MSU Mar 20`() {
+    fun `exam dates default to exact 0000 midnight times for TYT Jun 19 AYT Jun 20 MSU Mar 20 LGS Jun 6 and KPSS Jul 18`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         UserPreferences(context).clear()
         val prefs = UserPreferences(context)
@@ -2087,22 +2087,41 @@ class AppUiTest {
         assertEquals(2027, tytCal.get(Calendar.YEAR))
         assertEquals(Calendar.JUNE, tytCal.get(Calendar.MONTH))
         assertEquals(19, tytCal.get(Calendar.DAY_OF_MONTH))
-        assertEquals(9, tytCal.get(Calendar.HOUR_OF_DAY))
-        assertEquals(30, tytCal.get(Calendar.MINUTE))
+        assertEquals(0, tytCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, tytCal.get(Calendar.MINUTE))
+        assertEquals(0, tytCal.get(Calendar.SECOND))
 
         val aytCal = Calendar.getInstance().apply { timeInMillis = prefs.customAytExamDate }
         assertEquals(2027, aytCal.get(Calendar.YEAR))
         assertEquals(Calendar.JUNE, aytCal.get(Calendar.MONTH))
         assertEquals(20, aytCal.get(Calendar.DAY_OF_MONTH))
-        assertEquals(9, aytCal.get(Calendar.HOUR_OF_DAY))
-        assertEquals(30, aytCal.get(Calendar.MINUTE))
+        assertEquals(0, aytCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, aytCal.get(Calendar.MINUTE))
+        assertEquals(0, aytCal.get(Calendar.SECOND))
 
         val msuCal = Calendar.getInstance().apply { timeInMillis = prefs.customMsuExamDate }
         assertEquals(2027, msuCal.get(Calendar.YEAR))
         assertEquals(Calendar.MARCH, msuCal.get(Calendar.MONTH))
         assertEquals(20, msuCal.get(Calendar.DAY_OF_MONTH))
-        assertEquals(9, msuCal.get(Calendar.HOUR_OF_DAY))
-        assertEquals(30, msuCal.get(Calendar.MINUTE))
+        assertEquals(0, msuCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, msuCal.get(Calendar.MINUTE))
+        assertEquals(0, msuCal.get(Calendar.SECOND))
+
+        val lgsCal = Calendar.getInstance().apply { timeInMillis = prefs.customLgsExamDate }
+        assertEquals(2027, lgsCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JUNE, lgsCal.get(Calendar.MONTH))
+        assertEquals(6, lgsCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(0, lgsCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, lgsCal.get(Calendar.MINUTE))
+        assertEquals(0, lgsCal.get(Calendar.SECOND))
+
+        val kpssCal = Calendar.getInstance().apply { timeInMillis = prefs.customKpssExamDate }
+        assertEquals(2027, kpssCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JULY, kpssCal.get(Calendar.MONTH))
+        assertEquals(18, kpssCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(0, kpssCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, kpssCal.get(Calendar.MINUTE))
+        assertEquals(0, kpssCal.get(Calendar.SECOND))
     }
 
     @Test

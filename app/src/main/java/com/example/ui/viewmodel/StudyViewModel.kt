@@ -1904,15 +1904,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private fun ensureStopwatchUiLoop() {
         if (stopwatchJob?.isActive == true) return
         stopwatchJob = viewModelScope.launch {
+            ActiveTimerManager.ensureInitialized(getApplication())
             while (true) {
-                val snap = ActiveTimerManager.ensureInitialized(getApplication())
+                val snap = ActiveTimerManager.snapshot.value
                 if (!snap.stopwatch.isRunning) break
                 _stopwatchElapsedMillis.value = snap.stopwatch.currentElapsedMillis()
-                val loopDelayMs = when {
-                    _isBatterySaverEnabled.value -> 300L
-                    _focusLockedTarget.value == FocusModeTarget.STOPWATCH -> 250L
-                    else -> 120L
-                }
+                val loopDelayMs = if (_isBatterySaverEnabled.value) 50L else 20L
                 delay(loopDelayMs)
             }
         }
