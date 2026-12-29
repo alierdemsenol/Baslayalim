@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.viewmodel.StudyViewModel
@@ -52,7 +53,10 @@ import com.example.util.TranslationHelper
 import kotlinx.coroutines.launch
 
 @Composable
-fun TimerHubScreen(viewModel: StudyViewModel) {
+fun TimerHubScreen(
+    viewModel: StudyViewModel,
+    bottomBarClearance: Dp = 0.dp
+) {
     val lang by viewModel.userLanguage.collectAsState()
     val savedHubTab by viewModel.selectedTimerHubTab.collectAsState()
     val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
@@ -166,9 +170,9 @@ fun TimerHubScreen(viewModel: StudyViewModel) {
                 .weight(1f)
         ) { page ->
             if (page == 0) {
-                TimerScreen(viewModel = viewModel)
+                TimerScreen(viewModel = viewModel, bottomBarClearance = bottomBarClearance)
             } else {
-                PomodoroScreen(viewModel = viewModel)
+                PomodoroScreen(viewModel = viewModel, bottomBarClearance = bottomBarClearance)
             }
         }
     }

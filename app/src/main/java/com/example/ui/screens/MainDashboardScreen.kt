@@ -25,6 +25,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +55,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
@@ -119,7 +123,9 @@ import com.example.util.StudyPdfReportHelper
 import com.example.util.TranslationHelper
 import com.example.util.performAppHaptic
 import com.example.widget.ExamWidgetUpdater
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -131,10 +137,13 @@ fun MainDashboardScreen(
     viewModel: StudyViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToAgenda: () -> Unit,
+    onNavigateToTodo: () -> Unit = {},
+    onNavigateToWeeklyPlan: () -> Unit = {},
     onNavigateToBookshelf: () -> Unit = {},
     onNavigateToStats: () -> Unit = {},
     isParentPairingEnabled: Boolean = false,
-    onNavigateToParentPairing: () -> Unit = {}
+    onNavigateToParentPairing: () -> Unit = {},
+    onScrollDirectionChange: (isScrollingDown: Boolean) -> Unit = {}
 ) {
     val lang by viewModel.userLanguage.collectAsState()
     val userName by viewModel.userName.collectAsState()
@@ -144,6 +153,8 @@ fun MainDashboardScreen(
     val usageDaysCount by viewModel.usageDaysCount.collectAsState()
     val isTodayQuoteDemoted by viewModel.isTodayQuoteDemoted.collectAsState()
     val savedBooks by viewModel.savedBooks.collectAsState()
+    val todoTasks by viewModel.todoTasks.collectAsState()
+    val weeklyPlans by viewModel.weeklyPlans.collectAsState()
     val toastEvent by viewModel.toastEvent.collectAsState()
 
     val context = LocalContext.current
@@ -244,6 +255,26 @@ fun MainDashboardScreen(
     }
     val currentExam = examList.getOrElse(currentExamIndex) { ExamTickerItem("TYT 2027", tytDays, "YKS") }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        var prevIndex = listState.firstVisibleItemIndex
+        var prevOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (idx, off) ->
+                if (idx == 0 && off < 16) {
+                    onScrollDirectionChange(false)
+                } else {
+                    val scrollingDown = if (idx != prevIndex) idx > prevIndex else off > prevOffset + 6
+                    val scrollingUp = if (idx != prevIndex) idx < prevIndex else off < prevOffset - 6
+                    if (scrollingDown) onScrollDirectionChange(true)
+                    else if (scrollingUp) onScrollDirectionChange(false)
+                }
+                prevIndex = idx
+                prevOffset = off
+            }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -251,10 +282,11 @@ fun MainDashboardScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 0. TOP GREETING & 3-DOT MENU
@@ -504,143 +536,7 @@ fun MainDashboardScreen(
                 }
             }
 
-            // 3. COMPACT AJANDAM CARD (ICON + TITLE + ARROW ONLY)
-            item(key = "ajandam_menu_card", contentType = "agenda_card") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            performAppHaptic(view, AppHapticTone.KEY_TAP)
-                            onNavigateToAgenda()
-                        }
-                        .testTag("dashboard_ajandam_card"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = TranslationHelper.getTranslation("agenda_menu_title", lang),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = TranslationHelper.getTranslation("agenda_open_btn", lang),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-
-            // 3.5 COMPACT KİTAPLIK CARD RIGHT BELOW AJANDAM
-            item(key = "bookshelf_menu_card", contentType = "bookshelf_card") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            performAppHaptic(view, AppHapticTone.KEY_TAP)
-                            onNavigateToBookshelf()
-                        }
-                        .testTag("dashboard_bookshelf_card"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.MenuBook,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = TranslationHelper.getTranslation("bookshelf_title", lang),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (savedBooks.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "${savedBooks.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = TranslationHelper.getTranslation("bookshelf_title", lang),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. HOME STUDY STATISTICS CARD (CURRENT WEEK ONLY + ARROW TO ALL-TIME DETAILS)
+            // 3. HOME STUDY STATISTICS CARD (Bookshelf lives exclusively inside Akış tab)
             item(key = "home_stats_card", contentType = "stats_card") {
                 HomeStudyStatsCard(
                     stats = weeklyDashboardStats,
@@ -1153,14 +1049,15 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
 
     fun onOperator(op: String) {
         val currentVal = display.toDoubleOrNull() ?: 0.0
-        if (operand1 == null) {
+        val op1 = operand1
+        if (op1 == null) {
             operand1 = currentVal
         } else if (pendingOp != null && !shouldClearOnNextDigit) {
             val result = when (pendingOp) {
-                "+" -> operand1!! + currentVal
-                "-" -> operand1!! - currentVal
-                "×" -> operand1!! * currentVal
-                "÷" -> if (currentVal != 0.0) operand1!! / currentVal else Double.NaN
+                "+" -> op1 + currentVal
+                "-" -> op1 - currentVal
+                "×" -> op1 * currentVal
+                "÷" -> if (currentVal != 0.0) op1 / currentVal else Double.NaN
                 else -> currentVal
             }
             operand1 = result
@@ -1171,13 +1068,15 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
     }
 
     fun onEqual() {
-        if (operand1 != null && pendingOp != null) {
+        val op1 = operand1
+        val op = pendingOp
+        if (op1 != null && op != null) {
             val currentVal = display.toDoubleOrNull() ?: 0.0
-            val result = when (pendingOp) {
-                "+" -> operand1!! + currentVal
-                "-" -> operand1!! - currentVal
-                "×" -> operand1!! * currentVal
-                "÷" -> if (currentVal != 0.0) operand1!! / currentVal else Double.NaN
+            val result = when (op) {
+                "+" -> op1 + currentVal
+                "-" -> op1 - currentVal
+                "×" -> op1 * currentVal
+                "÷" -> if (currentVal != 0.0) op1 / currentVal else Double.NaN
                 else -> currentVal
             }
             display = if (result.isNaN()) errorStr else formatNumber(result)
@@ -1303,9 +1202,10 @@ fun CalculatorDialog(lang: String, onDismiss: () -> Unit) {
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.Bottom
                             ) {
-                                if (pendingOp != null && operand1 != null) {
+                                val previewOp1 = operand1
+                                if (pendingOp != null && previewOp1 != null) {
                                     Text(
-                                        text = "${formatNumber(operand1!!)} $pendingOp",
+                                        text = "${formatNumber(previewOp1)} $pendingOp",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1
@@ -1439,16 +1339,45 @@ fun HomeStudyStatsCard(
         }
     }
 
+    val isTr = lang == "TR"
+    val hasAnyActivity = stats.activeDaysCount > 0 ||
+        stats.totalAllTimeMinutes > 0 ||
+        stats.totalTestsSolved > 0 ||
+        stats.totalTopicsReviewed > 0 ||
+        stats.totalDenemesSolved > 0
+
+    val dayLabels = remember(stats.dailyMinutesSeries, isTr) {
+        val parseFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        stats.dailyMinutesSeries.map { (key, mins) ->
+            val label = runCatching {
+                cal.time = parseFmt.parse(key) ?: Date()
+                when (cal.get(Calendar.DAY_OF_WEEK)) {
+                    Calendar.MONDAY -> if (isTr) "Pt" else "M"
+                    Calendar.TUESDAY -> if (isTr) "Sa" else "T"
+                    Calendar.WEDNESDAY -> if (isTr) "Ça" else "W"
+                    Calendar.THURSDAY -> if (isTr) "Pe" else "T"
+                    Calendar.FRIDAY -> if (isTr) "Cu" else "F"
+                    Calendar.SATURDAY -> if (isTr) "Ct" else "S"
+                    else -> if (isTr) "Pz" else "S"
+                }
+            }.getOrDefault("")
+            Triple(key, label, mins)
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable { onOpenDetails() }
             .testTag("dashboard_stats_card"),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1462,39 +1391,33 @@ fun HomeStudyStatsCard(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.BarChart,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(24.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(23.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_card_title", lang),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = TranslationHelper.getTranslation("stats_card_title", lang),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
                             ) {
                                 Text(
                                     text = TranslationHelper.getTranslation("stats_weekly_badge", lang),
@@ -1502,26 +1425,14 @@ fun HomeStudyStatsCard(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                             Text(
                                 text = "${stats.activeDaysCount} ${TranslationHelper.getTranslation("stats_active_days", lang)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        val hasAnyActivity = stats.activeDaysCount > 0 ||
-                            stats.totalAllTimeMinutes > 0 ||
-                            stats.totalTestsSolved > 0 ||
-                            stats.totalTopicsReviewed > 0 ||
-                            stats.totalDenemesSolved > 0
-                        if (!hasAnyActivity) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = TranslationHelper.getTranslation("stats_card_subtitle", lang),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1542,126 +1453,176 @@ fun HomeStudyStatsCard(
                 }
             }
 
+            if (!hasAnyActivity) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = TranslationHelper.getTranslation("stats_card_subtitle", lang),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 3 Core KPI Boxes: Daily Average, Today, Total Tests
+            // Primary KPI Grid: Bugün (highlighted), Günlük Ort., Toplam Süre
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatKpiBox(
-                    label = TranslationHelper.getTranslation("stats_avg_daily", lang),
-                    value = formatMins(stats.averageDailyMinutes),
+                    label = TranslationHelper.getTranslation("stats_today_total", lang),
+                    value = formatMins(stats.todayTotalMinutes),
                     modifier = Modifier.weight(1f),
                     highlight = true
                 )
                 StatKpiBox(
-                    label = TranslationHelper.getTranslation("stats_today_total", lang),
-                    value = formatMins(stats.todayTotalMinutes),
+                    label = TranslationHelper.getTranslation("stats_avg_daily", lang),
+                    value = formatMins(stats.averageDailyMinutes),
                     modifier = Modifier.weight(1f),
                     highlight = false
                 )
                 StatKpiBox(
-                    label = TranslationHelper.getTranslation("stats_total_tests", lang),
-                    value = "${stats.totalTestsSolved}",
+                    label = TranslationHelper.getTranslation("stats_total_time", lang),
+                    value = formatMins(stats.totalAllTimeMinutes),
                     modifier = Modifier.weight(1f),
                     highlight = false
                 )
             }
 
-            if (stats.totalAllTimeMinutes > 0 || stats.totalDenemesSolved > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
-                if (stats.totalAllTimeMinutes > 0) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = TranslationHelper.getTranslation("stats_total_time", lang),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = formatMins(stats.totalAllTimeMinutes),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                if (stats.totalDenemesSolved > 0) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = TranslationHelper.getTranslation("stats_total_denemes", lang),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        Text(
-                            text = "${stats.totalDenemesSolved}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Subject-by-subject Question Practice breakdown
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Quiz,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+            // Secondary Metric Strip: Test / Tekrar / Deneme
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactStatPill(
+                    label = TranslationHelper.getTranslation("stats_total_tests", lang),
+                    value = "${stats.totalTestsSolved}",
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = TranslationHelper.getTranslation("stats_practice_by_subject", lang),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                CompactStatPill(
+                    label = TranslationHelper.getTranslation("stats_home_reviews", lang),
+                    value = "${stats.totalTopicsReviewed}",
+                    modifier = Modifier.weight(1f)
+                )
+                CompactStatPill(
+                    label = TranslationHelper.getTranslation("stats_home_mocks", lang),
+                    value = "${stats.totalDenemesSolved}",
+                    modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (stats.practiceBySubject.isEmpty()) {
-                Box(
+            // 7-Day Activity Mini Bar Chart
+            if (dayLabels.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val maxDayMins = dayLabels.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = TranslationHelper.getTranslation("stats_no_practice_yet", lang),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_home_weekly_chart", lang),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (stats.bestDayMinutes > 0) {
+                            Text(
+                                text = "${TranslationHelper.getTranslation("stats_home_best_day", lang)}: ${formatMins(stats.bestDayMinutes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        dayLabels.forEachIndexed { idx, (_, shortLabel, mins) ->
+                            val isToday = idx == dayLabels.lastIndex
+                            val barRatio = if (mins > 0) (mins.toFloat() / maxDayMins.toFloat()).coerceIn(0.16f, 1f) else 0.08f
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.62f)
+                                        .height((40f * barRatio).dp)
+                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                        .background(
+                                            when {
+                                                isToday && mins > 0 -> MaterialTheme.colorScheme.primary
+                                                mins > 0 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.52f)
+                                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                            }
+                                        )
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = shortLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium
+                                    ),
+                                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
-            } else {
-                val maxTests = stats.practiceBySubject.maxOf { it.totalTests }.coerceAtLeast(1)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    stats.practiceBySubject.forEach { subjStat ->
-                        val ratio = (subjStat.totalTests.toFloat() / maxTests.toFloat()).coerceIn(0.05f, 1f)
+            }
+
+            // Top Subject highlight & up to 3 subject progress rows
+            val topSubjects = remember(stats.practiceBySubject) { stats.practiceBySubject.take(3) }
+            if (topSubjects.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Quiz,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_practice_by_subject", lang),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val maxTests = topSubjects.maxOf { it.totalTests }.coerceAtLeast(1)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    topSubjects.forEach { subjStat ->
+                        val ratio = (subjStat.totalTests.toFloat() / maxTests.toFloat()).coerceIn(0.06f, 1f)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Row(
@@ -1693,7 +1654,7 @@ fun HomeStudyStatsCard(
                                 progress = { ratio },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
+                                    .height(5.dp)
                                     .clip(RoundedCornerShape(3.dp)),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.surface
@@ -1703,6 +1664,38 @@ fun HomeStudyStatsCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactStatPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

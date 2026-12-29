@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -199,6 +200,8 @@ fun BookshelfScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingBook by remember { mutableStateOf<SavedBookEntry?>(null) }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var mergeInitialSource by remember { mutableStateOf<SavedBookEntry?>(null) }
 
     val activeInspectedBook = remember(inspectedBook, activeBooks) {
         inspectedBook?.let { current ->
@@ -475,6 +478,25 @@ fun BookshelfScreen(
                                 },
                                 modifier = Modifier.testTag("bookshelf_add_btn")
                             )
+                            if (savedBooks.size >= 2) {
+                                DropdownMenuItem(
+                                    text = { Text(TranslationHelper.getTranslation("bookshelf_merge_btn", lang)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.MergeType,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    onClick = {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        showMoreMenu = false
+                                        mergeInitialSource = activeInspectedBook
+                                        showMergeDialog = true
+                                    },
+                                    modifier = Modifier.testTag("bookshelf_merge_menu_item")
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(TranslationHelper.getTranslation("bookshelf_sync_toggle", lang)) },
                                 trailingIcon = {
@@ -732,6 +754,14 @@ fun BookshelfScreen(
                 if (inspectedBook == target) inspectedBook = null
                 editingBook = null
             },
+            onMergeRequest = if (savedBooks.size >= 2) {
+                {
+                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                    mergeInitialSource = target
+                    editingBook = null
+                    showMergeDialog = true
+                }
+            } else null,
             onSave = { stage, subject, updatedName, updatedPublisher ->
                 performAppHaptic(view, AppHapticTone.CONFIRM)
                 viewModel.updateBookInLibrary(
@@ -743,6 +773,27 @@ fun BookshelfScreen(
                 )
                 inspectedBook = null
                 editingBook = null
+            }
+        )
+    }
+
+    if (showMergeDialog && savedBooks.size >= 2) {
+        MergeBooksDialog(
+            books = remember(savedBooks) { SavedBookHelper.sortBooksByBranch(savedBooks) },
+            initialSource = mergeInitialSource,
+            lang = lang,
+            onDismiss = {
+                showMergeDialog = false
+                mergeInitialSource = null
+            },
+            onConfirmMerge = { source, target ->
+                performAppHaptic(view, AppHapticTone.CONFIRM)
+                viewModel.mergeBooks(source, target)
+                if (inspectedBook != null && SavedBookHelper.isSameBookIdentity(inspectedBook!!, source)) {
+                    inspectedBook = target
+                }
+                showMergeDialog = false
+                mergeInitialSource = null
             }
         )
     }
@@ -1168,7 +1219,7 @@ private fun BookSpineItem(
 }
 
 @Composable
-private fun BookFormDialog(
+internal fun BookFormDialog(
     title: String,
     initialStage: String,
     initialSubject: String,
@@ -1185,6 +1236,7 @@ private fun BookFormDialog(
     confirmBtnTag: String,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
+    onMergeRequest: (() -> Unit)? = null,
     onSave: (stage: String, subject: String, bookName: String, publisher: String) -> Unit
 ) {
     val view = LocalView.current
@@ -1313,6 +1365,20 @@ private fun BookFormDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
+                if (isEditing && onMergeRequest != null) {
+                    OutlinedButton(
+                        onClick = onMergeRequest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("bookshelf_merge_from_edit_btn")
+                    ) {
+                        Icon(Icons.Filled.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(TranslationHelper.getTranslation("bookshelf_merge_btn", lang), fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 if (isEditing && onDelete != null) {
                     OutlinedButton(
                         onClick = onDelete,
@@ -1336,6 +1402,174 @@ private fun BookFormDialog(
                 modifier = Modifier.testTag(confirmBtnTag)
             ) {
                 Text(TranslationHelper.getTranslation("save", lang))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(TranslationHelper.getTranslation("cancel", lang))
+            }
+        }
+    )
+}
+
+@Composable
+internal fun MergeBooksDialog(
+    books: List<SavedBookEntry>,
+    initialSource: SavedBookEntry?,
+    lang: String,
+    onDismiss: () -> Unit,
+    onConfirmMerge: (source: SavedBookEntry, target: SavedBookEntry) -> Unit
+) {
+    val view = LocalView.current
+    val selectBookHint = TranslationHelper.getTranslation("bookshelf_merge_select_book", lang)
+    var selectedSource by remember(books, initialSource) {
+        mutableStateOf(
+            initialSource?.let { init -> books.firstOrNull { SavedBookHelper.isSameBookIdentity(it, init) } }
+        )
+    }
+    val candidateTargets = remember(books, selectedSource) {
+        val src = selectedSource
+        if (src == null) books else books.filterNot { SavedBookHelper.isSameBookIdentity(it, src) }
+    }
+    var selectedTarget by remember(books, initialSource) {
+        mutableStateOf<SavedBookEntry?>(null)
+    }
+    var sourceExpanded by remember { mutableStateOf(false) }
+    var targetExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .widthIn(max = 520.dp)
+            .testTag("bookshelf_merge_dialog"),
+        title = {
+            Text(
+                text = TranslationHelper.getTranslation("bookshelf_merge_title", lang),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = TranslationHelper.getTranslation("bookshelf_merge_desc", lang),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = TranslationHelper.getTranslation("bookshelf_merge_source_label", lang),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                            sourceExpanded = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("bookshelf_merge_source_btn")
+                    ) {
+                        Text(
+                            text = selectedSource?.let { "${it.displayFullTitle()} (${it.subject})" } ?: selectBookHint,
+                            color = if (selectedSource != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = sourceExpanded,
+                        onDismissRequest = { sourceExpanded = false }
+                    ) {
+                        books.forEach { b ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${b.displayFullTitle()} • ${b.examStage.ifBlank { b.subject }}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                onClick = {
+                                    selectedSource = b
+                                    if (selectedTarget != null && SavedBookHelper.isSameBookIdentity(selectedTarget!!, b)) {
+                                        selectedTarget = null
+                                    }
+                                    sourceExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = TranslationHelper.getTranslation("bookshelf_merge_target_label", lang),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                            targetExpanded = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("bookshelf_merge_target_btn")
+                    ) {
+                        Text(
+                            text = selectedTarget?.let { "${it.displayFullTitle()} (${it.subject})" } ?: selectBookHint,
+                            color = if (selectedTarget != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = targetExpanded,
+                        onDismissRequest = { targetExpanded = false }
+                    ) {
+                        candidateTargets.forEach { b ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${b.displayFullTitle()} • ${b.examStage.ifBlank { b.subject }}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                onClick = {
+                                    selectedTarget = b
+                                    targetExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedSource != null && selectedTarget != null &&
+                    !SavedBookHelper.isSameBookIdentity(selectedSource!!, selectedTarget!!),
+                onClick = {
+                    val src = selectedSource ?: return@Button
+                    val tgt = selectedTarget ?: return@Button
+                    onConfirmMerge(src, tgt)
+                },
+                modifier = Modifier.testTag("bookshelf_merge_confirm_btn")
+            ) {
+                Text(TranslationHelper.getTranslation("bookshelf_merge_confirm", lang))
             }
         },
         dismissButton = {

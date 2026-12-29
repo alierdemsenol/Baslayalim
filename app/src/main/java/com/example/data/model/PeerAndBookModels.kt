@@ -143,7 +143,8 @@ data class SavedBookEntry(
     val publisher: String = "",
     val lastUsedAt: Long = System.currentTimeMillis(),
     val isCompleted: Boolean = false,
-    val completedAt: Long = 0L
+    val completedAt: Long = 0L,
+    val addedAt: Long = 0L
 ) {
     fun displayFullTitle(): String = SavedBookHelper.formatCombinedName(publisher, bookName)
 }
@@ -170,6 +171,9 @@ object SavedBookHelper {
                 put("subject", b.subject)
                 put("publisher", b.publisher)
                 put("lastUsedAt", b.lastUsedAt)
+                if (b.addedAt > 0L) {
+                    put("addedAt", b.addedAt)
+                }
                 if (b.isCompleted) {
                     put("isCompleted", true)
                     put("completedAt", b.completedAt)
@@ -190,8 +194,10 @@ object SavedBookHelper {
                     val subj = o.optString("subject", "").trim()
                     val stage = o.optString("examStage", "").trim().uppercase(Locale.forLanguageTag("tr"))
                     val pub = o.optString("publisher", "").trim()
+                    val lastUsed = o.optLong("lastUsedAt", 0L)
                     val completed = o.optBoolean("isCompleted", false)
                     val completedAt = o.optLong("completedAt", 0L)
+                    val addedAt = o.optLong("addedAt", 0L).let { if (it > 0L) it else lastUsed }
                     if (name.isNotEmpty() && subj.isNotEmpty()) {
                         add(
                             SavedBookEntry(
@@ -199,9 +205,10 @@ object SavedBookHelper {
                                 examStage = stage,
                                 subject = subj,
                                 publisher = pub,
-                                lastUsedAt = o.optLong("lastUsedAt", 0L),
+                                lastUsedAt = lastUsed,
                                 isCompleted = completed,
-                                completedAt = if (completed) completedAt else 0L
+                                completedAt = if (completed) completedAt else 0L,
+                                addedAt = addedAt
                             )
                         )
                     }
@@ -239,7 +246,8 @@ object SavedBookHelper {
         publisher: String = "",
         timestamp: Long = System.currentTimeMillis(),
         isCompleted: Boolean? = null,
-        completedAt: Long? = null
+        completedAt: Long? = null,
+        addedAt: Long? = null
     ): List<SavedBookEntry> {
         val cleanSubj = TranslationHelper.canonicalSubject(subject).trim()
         val cleanStage = normalizeStage(examStage)
@@ -274,6 +282,10 @@ object SavedBookHelper {
                 if (it > 0L) it else timestamp
             }
         } else 0L
+        val resolvedAddedAt = listOfNotNull(
+            addedAt?.takeIf { it > 0L },
+            prevMatch?.addedAt?.takeIf { it > 0L }
+        ).minOrNull() ?: timestamp
 
         val updated = existing.filterNot { it === prevMatch || (
             it.bookName.trim().lowercase(tr) == resolvedBookName.lowercase(tr) &&
@@ -291,7 +303,8 @@ object SavedBookHelper {
                 publisher = resolvedPublisher,
                 lastUsedAt = maxOf(timestamp, prevMatch?.lastUsedAt ?: 0L),
                 isCompleted = resolvedCompleted,
-                completedAt = resolvedCompletedAt
+                completedAt = resolvedCompletedAt,
+                addedAt = resolvedAddedAt
             )
         )
         return updated.sortedByDescending { it.lastUsedAt }.take(200)
@@ -330,7 +343,8 @@ object SavedBookHelper {
             publisher = incoming.publisher,
             timestamp = incoming.lastUsedAt,
             isCompleted = if (incoming.isCompleted) true else null,
-            completedAt = if (incoming.isCompleted) incoming.completedAt else null
+            completedAt = if (incoming.isCompleted) incoming.completedAt else null,
+            addedAt = incoming.addedAt.takeIf { it > 0L }
         )
     }
 
@@ -352,6 +366,22 @@ object SavedBookHelper {
                     isCompleted = true,
                     completedAt = completedAt,
                     lastUsedAt = maxOf(entry.lastUsedAt, completedAt)
+                )
+            } else entry
+        }
+    }
+
+    fun uncompleteBook(
+        existing: List<SavedBookEntry>,
+        target: SavedBookEntry,
+        restoredAt: Long = System.currentTimeMillis()
+    ): List<SavedBookEntry> {
+        return existing.map { entry ->
+            if (isSameBookIdentity(entry, target)) {
+                entry.copy(
+                    isCompleted = false,
+                    completedAt = 0L,
+                    lastUsedAt = maxOf(entry.lastUsedAt, restoredAt)
                 )
             } else entry
         }
@@ -395,10 +425,51 @@ object SavedBookHelper {
                 publisher = newPublisher,
                 timestamp = timestamp + idx,
                 isCompleted = oldEntry.isCompleted,
-                completedAt = oldEntry.completedAt
+                completedAt = oldEntry.completedAt,
+                addedAt = oldEntry.addedAt.takeIf { it > 0L }
             )
         }
         return current
+    }
+
+    /**
+     * Merges a duplicate [source] book into the canonical [target] book,
+     * removing [source] and preserving completion state, earliest addedAt, and latest activity.
+     */
+    fun mergeBooks(
+        existing: List<SavedBookEntry>,
+        source: SavedBookEntry,
+        target: SavedBookEntry,
+        mergedAt: Long = System.currentTimeMillis()
+    ): List<SavedBookEntry> {
+        if (isSameBookIdentity(source, target)) return existing
+
+        val mergedCompleted = target.isCompleted || source.isCompleted
+        val mergedCompletedAt = if (mergedCompleted) {
+            maxOf(target.completedAt, source.completedAt).let { if (it > 0L) it else mergedAt }
+        } else 0L
+        val earliestAddedAt = listOf(target.addedAt, source.addedAt)
+            .filter { it > 0L }
+            .minOrNull() ?: mergedAt
+        val mergedEntry = target.copy(
+            publisher = target.publisher.trim().ifEmpty { source.publisher.trim() },
+            lastUsedAt = maxOf(target.lastUsedAt, source.lastUsedAt, mergedAt),
+            isCompleted = mergedCompleted,
+            completedAt = mergedCompletedAt,
+            addedAt = earliestAddedAt
+        )
+
+        val result = existing.filterNot { isSameBookIdentity(it, source) || isSameBookIdentity(it, target) }.toMutableList()
+        result.add(0, mergedEntry)
+        return result.sortedByDescending { it.lastUsedAt }.take(200)
+    }
+
+    fun isSameBookIdentity(a: SavedBookEntry, b: SavedBookEntry): Boolean {
+        val tr = Locale.forLanguageTag("tr")
+        return a.bookName.trim().lowercase(tr) == b.bookName.trim().lowercase(tr) &&
+            normalizeStage(a.examStage) == normalizeStage(b.examStage) &&
+            normalizeSubject(a.subject) == normalizeSubject(b.subject) &&
+            a.publisher.trim().lowercase(tr) == b.publisher.trim().lowercase(tr)
     }
 
     fun branchSortRank(subject: String): Int {

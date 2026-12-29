@@ -561,6 +561,80 @@ object LocalSyncHelper {
         onStatus = onStatus
     )
 
+    fun isConnectedToWifi(context: Context): Boolean {
+        return try {
+            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val activeNetwork = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+            } else {
+                @Suppress("DEPRECATION")
+                val info = cm.activeNetworkInfo
+                @Suppress("DEPRECATION")
+                info != null && info.isConnected && info.type == android.net.ConnectivityManager.TYPE_WIFI
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Quietly attempts bidirectional merge sync with an already mutually saved peer on the local Wi-Fi.
+     * Uses a short connect timeout so offline peers fail fast, never touches the clipboard,
+     * and never emits error UI spam when a saved peer is away.
+     */
+    suspend fun trySilentAutoSyncWithSavedPeer(
+        context: Context,
+        hostIp: String,
+        port: Int = DEFAULT_PORT
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (hostIp.isBlank() || hostIp == "127.0.0.1") return@withContext false
+        var socket: Socket? = null
+        try {
+            socket = Socket()
+            socket.connect(InetSocketAddress(hostIp, port), 1500)
+            socket.soTimeout = 8000
+
+            val reader = BufferedReader(InputStreamReader(socket.inputStream))
+            val writer = PrintWriter(socket.outputStream, true)
+            writer.println(CMD_AUTO_SYNC)
+
+            val ack = reader.readLine()
+            if (ack != "OK") {
+                return@withContext false
+            }
+
+            val db = AppDatabase.getDatabase(context)
+            val localSessions = db.studySessionDao().getAllSessionsOnce()
+            val localTimers = db.customTimerDao().getAllTimersOnce()
+            val localNotes = db.dailyNoteDao().getAllNotesOnce()
+            val localJson = BackupHelper.createBackupJson(
+                context = context,
+                sessions = localSessions,
+                customTimers = localTimers,
+                dailyNotes = localNotes,
+                includeBooks = UserPreferences(context).includeBooksInSync
+            )
+
+            writer.println(localJson.length)
+            writer.print(localJson)
+            writer.flush()
+
+            val hostJson = readLengthPrefixedPayload(reader)
+            if (hostJson.isNotBlank()) {
+                BackupHelper.restoreFromBackupJson(context, hostJson)
+            }
+            AppActionLogger.logAction(context, "SYNC", "auto_bg_sync_complete notes=${localNotes.size}")
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { socket?.close() } catch (_: Exception) {}
+        }
+    }
+
     internal suspend fun copyBackupToClipboard(context: Context, backupJson: String) {
         if (backupJson.isBlank()) return
         withContext(Dispatchers.Main.immediate) {

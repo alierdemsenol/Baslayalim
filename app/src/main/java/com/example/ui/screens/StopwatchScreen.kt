@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
@@ -91,12 +92,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.SavedBookEntry
 import com.example.data.model.SavedBookHelper
 import com.example.ui.components.ExpandableSubjectChipsRow
+import com.example.ui.components.RepeatingValueStepper
+import com.example.ui.components.StudyRecordCard
+import com.example.ui.components.StudyRecordHeaderRow
+import com.example.ui.components.StudyRecordInfoPill
 import com.example.ui.viewmodel.FocusModeTarget
 import com.example.ui.viewmodel.StopwatchLap
 import com.example.ui.viewmodel.StudyViewModel
@@ -110,7 +116,10 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StopwatchScreen(viewModel: StudyViewModel) {
+fun StopwatchScreen(
+    viewModel: StudyViewModel,
+    bottomBarClearance: Dp = 0.dp
+) {
     val lang by viewModel.userLanguage.collectAsState()
     val stopwatchSubject by viewModel.stopwatchSubject.collectAsState()
     val stopwatchExamStage by viewModel.stopwatchExamStage.collectAsState()
@@ -164,13 +173,18 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 8.dp else 16.dp),
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (isCompactHeight) 8.dp else 12.dp,
+                    bottom = (if (isCompactHeight) 8.dp else 12.dp) + bottomBarClearance
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                    .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(modifier = Modifier.size(48.dp))
@@ -179,7 +193,9 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("stopwatch_header_title")
                 )
                 Box(
                     modifier = Modifier.size(48.dp),
@@ -686,38 +702,46 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
         @Composable
         fun CountersAndTopicSection() {
             if (dialogStage == "KARISIK" || examTarget != "YKS" || dialogStage.isNotBlank()) {
-                OutlinedTextField(
-                    value = reviewTopicInput,
-                    onValueChange = { reviewTopicInput = it },
-                    label = { Text(TranslationHelper.getTranslation("sw_review_topic_optional", lang)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("stopwatch_review_topic_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                StopwatchStepperRow(
-                    label = TranslationHelper.getTranslation("sw_question_count_optional", lang),
-                    value = questionCountInput,
-                    onValueChange = { questionCountInput = it },
-                    minusTag = "stopwatch_question_minus_btn",
-                    inputTag = "stopwatch_question_count_input",
-                    plusTag = "stopwatch_question_plus_btn",
-                    maxDigits = 4,
-                    maxValue = 9999
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                StopwatchStepperRow(
-                    label = TranslationHelper.getTranslation("sw_test_count_optional", lang),
-                    value = testCountInput,
-                    onValueChange = { testCountInput = it },
-                    minusTag = "stopwatch_test_minus_btn",
-                    inputTag = "stopwatch_test_count_input",
-                    plusTag = "stopwatch_test_plus_btn",
-                    maxDigits = 3,
-                    maxValue = 999
-                )
+                StudyRecordCard(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    contentPadding = 12.dp
+                ) {
+                    StudyRecordHeaderRow(
+                        icon = Icons.Filled.Edit,
+                        title = TranslationHelper.getTranslation("sw_record_details_title", lang)
+                    )
+                    OutlinedTextField(
+                        value = reviewTopicInput,
+                        onValueChange = { reviewTopicInput = it },
+                        label = { Text(TranslationHelper.getTranslation("sw_review_topic_optional", lang)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("stopwatch_review_topic_input"),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    StopwatchStepperRow(
+                        label = TranslationHelper.getTranslation("sw_question_count_optional", lang),
+                        value = questionCountInput,
+                        onValueChange = { questionCountInput = it },
+                        minusTag = "stopwatch_question_minus_btn",
+                        inputTag = "stopwatch_question_count_input",
+                        plusTag = "stopwatch_question_plus_btn",
+                        maxDigits = 4,
+                        maxValue = 9999
+                    )
+                    StopwatchStepperRow(
+                        label = TranslationHelper.getTranslation("sw_test_count_optional", lang),
+                        value = testCountInput,
+                        onValueChange = { testCountInput = it },
+                        minusTag = "stopwatch_test_minus_btn",
+                        inputTag = "stopwatch_test_count_input",
+                        plusTag = "stopwatch_test_plus_btn",
+                        maxDigits = 3,
+                        maxValue = 999
+                    )
+                }
             }
         }
 
@@ -763,10 +787,9 @@ fun StopwatchScreen(viewModel: StudyViewModel) {
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
+                        StudyRecordInfoPill(
                             text = formatSegmentDuration((elapsedMillis / 1000L).coerceAtLeast(0L)),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            icon = Icons.Filled.Timer
                         )
                     }
 
@@ -1268,12 +1291,13 @@ private fun StopwatchStepperRow(
     maxDigits: Int,
     maxValue: Int
 ) {
+    val numericValue = (value.toIntOrNull() ?: 0).coerceIn(0, maxValue)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1287,23 +1311,17 @@ private fun StopwatchStepperRow(
                 .weight(1f)
                 .padding(end = 8.dp)
         )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        RepeatingValueStepper(
+            value = numericValue,
+            onValueChange = { next ->
+                onValueChange(if (next <= 0) "0" else next.toString())
+            },
+            minValue = 0,
+            maxValue = maxValue,
+            minusTestTag = minusTag,
+            plusTestTag = plusTag,
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
         ) {
-            IconButton(
-                onClick = {
-                    val cur = (value.toIntOrNull() ?: 0).coerceAtLeast(0)
-                    onValueChange((cur - 1).coerceAtLeast(0).toString())
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .testTag(minusTag)
-            ) {
-                Icon(Icons.Filled.Remove, contentDescription = "-", tint = MaterialTheme.colorScheme.primary)
-            }
             OutlinedTextField(
                 value = value,
                 onValueChange = { raw ->
@@ -1324,26 +1342,14 @@ private fun StopwatchStepperRow(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 textStyle = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    fontFeatureSettings = "tnum"
                 ),
                 modifier = Modifier
-                    .width(72.dp)
+                    .width(70.dp)
                     .testTag(inputTag),
                 shape = RoundedCornerShape(12.dp)
             )
-            IconButton(
-                onClick = {
-                    val cur = (value.toIntOrNull() ?: 0).coerceAtLeast(0)
-                    onValueChange((cur + 1).coerceAtMost(maxValue).toString())
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .testTag(plusTag)
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "+", tint = MaterialTheme.colorScheme.primary)
-            }
         }
     }
 }

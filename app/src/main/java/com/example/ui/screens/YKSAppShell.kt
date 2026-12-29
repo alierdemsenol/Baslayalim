@@ -82,7 +82,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,7 +92,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.AvTimer
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
@@ -120,6 +124,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.components.ExpandableSubjectChipsRow
+import com.example.ui.components.FloatingPillBottomBar
+import com.example.ui.components.FloatingPillTab
+import com.example.ui.components.FloatingVerticalPillRail
+import com.example.ui.components.InteractiveTutorialOverlay
+import com.example.ui.components.TutorialCatalog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -222,10 +231,15 @@ fun YKSAppShell(
     val pendingIncomingSync by viewModel.pendingIncomingSync.collectAsState()
     val animationsEnabled = LocalAnimationsEnabled.current && !isBatterySaverEnabled
 
-    val initialTab = remember { if (initialOpenStopwatch) 2 else savedMainTab.coerceIn(0, 2) }
+    val completedTutorials by viewModel.completedTutorials.collectAsState()
+
+    val initialTab = remember { if (initialOpenStopwatch) 4 else savedMainTab.coerceIn(0, 4) }
     var selectedTabItem by remember { mutableIntStateOf(initialTab) }
+    var isBottomBarCollapsed by remember { mutableStateOf(initialTab != 0) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var isAgendaOpen by remember { mutableStateOf(false) }
+    var isTodoOpen by remember { mutableStateOf(false) }
+    var isWeeklyPlanOpen by remember { mutableStateOf(false) }
     var isBookshelfOpen by remember { mutableStateOf(false) }
     var isStatsOpen by remember { mutableStateOf(false) }
     var isParentPairingOpen by remember { mutableStateOf(false) }
@@ -233,6 +247,8 @@ fun YKSAppShell(
     LaunchedEffect(userRole, isParentPairingEnabled) {
         if (userRole == UserPreferences.ROLE_PARENT) {
             isAgendaOpen = false
+            isTodoOpen = false
+            isWeeklyPlanOpen = false
             isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
@@ -248,6 +264,8 @@ fun YKSAppShell(
         ) {
             lastHandledAgendaTrigger = openAgendaTrigger
             isSettingsOpen = false
+            isTodoOpen = false
+            isWeeklyPlanOpen = false
             isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
@@ -261,7 +279,9 @@ fun YKSAppShell(
     val bottomTabs = remember {
         listOf(
             AppTabItem("main", "tab_main", Icons.Filled.Home, Icons.Outlined.Home),
-            AppTabItem("timer_hub", "tab_timer", Icons.Filled.Timer, Icons.Outlined.Timer),
+            AppTabItem("agenda", "tab_agenda", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            AppTabItem("countdown", "tab_countdown", Icons.Filled.HourglassBottom, Icons.Outlined.HourglassEmpty),
+            AppTabItem("pomodoro", "tab_pomodoro", Icons.Filled.Timer, Icons.Outlined.Timer),
             AppTabItem("stopwatch", "tab_stopwatch", Icons.Filled.AvTimer, Icons.Outlined.AvTimer)
         )
     }
@@ -279,34 +299,38 @@ fun YKSAppShell(
             lastHandledStopwatchTrigger = openStopwatchTrigger
             isSettingsOpen = false
             isAgendaOpen = false
+            isTodoOpen = false
+            isWeeklyPlanOpen = false
             isBookshelfOpen = false
             isStatsOpen = false
             isParentPairingOpen = false
-            selectedTabItem = 2
-            viewModel.selectMainTab(2)
-            pagerState.scrollToPage(2)
+            selectedTabItem = 4
+            viewModel.selectMainTab(4)
+            pagerState.scrollToPage(4)
         }
     }
 
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage in bottomTabs.indices) {
             selectedTabItem = pagerState.currentPage
+            isBottomBarCollapsed = pagerState.currentPage != 0
             viewModel.selectMainTab(pagerState.currentPage)
         }
     }
 
+    val isSubPageOpen = isSettingsOpen || isAgendaOpen || isTodoOpen || isWeeklyPlanOpen || isBookshelfOpen || isStatsOpen || isParentPairingOpen
     val isLockActive = isOnboarded &&
         userRole == UserPreferences.ROLE_STUDENT &&
-        !isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen &&
+        !isSubPageOpen &&
         when (focusLockedTarget) {
-            FocusModeTarget.TIMER -> selectedTabItem == 1 && (timerIsRunning || timerIsPaused)
-            FocusModeTarget.POMODORO -> selectedTabItem == 1 && (
+            FocusModeTarget.TIMER -> selectedTabItem == 2 && (timerIsRunning || timerIsPaused)
+            FocusModeTarget.POMODORO -> selectedTabItem == 3 && (
                 pomodoroState == PomodoroState.WORKING ||
                     pomodoroState == PomodoroState.WORK_PAUSED ||
                     pomodoroState == PomodoroState.BREAKING ||
                     pomodoroState == PomodoroState.BREAK_PAUSED
                 )
-            FocusModeTarget.STOPWATCH -> selectedTabItem == 2 && (stopwatchIsRunning || stopwatchHasElapsed)
+            FocusModeTarget.STOPWATCH -> selectedTabItem == 4 && (stopwatchIsRunning || stopwatchHasElapsed)
             null -> false
         }
 
@@ -462,10 +486,12 @@ fun YKSAppShell(
                 }
             }
         } else {
-            BackHandler(enabled = !showDarkFocusOverlay && (isSettingsOpen || isAgendaOpen || isBookshelfOpen || isStatsOpen || isParentPairingOpen)) {
+            BackHandler(enabled = !showDarkFocusOverlay && isSubPageOpen) {
                 when {
                     isSettingsOpen -> isSettingsOpen = false
                     isAgendaOpen -> isAgendaOpen = false
+                    isTodoOpen -> isTodoOpen = false
+                    isWeeklyPlanOpen -> isWeeklyPlanOpen = false
                     isBookshelfOpen -> isBookshelfOpen = false
                     isStatsOpen -> isStatsOpen = false
                     isParentPairingOpen -> isParentPairingOpen = false
@@ -477,57 +503,46 @@ fun YKSAppShell(
                     .fillMaxSize()
                     .then(if (showDarkFocusOverlay) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
-                val useNavigationRail = maxWidth >= 600.dp &&
-                    !isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen
+                val useNavigationRail = (maxWidth > maxHeight || maxWidth >= 700.dp) && !isSubPageOpen
+                val floatingTabs = remember(bottomTabs, userLanguage) {
+                    bottomTabs.map { tab ->
+                        FloatingPillTab(
+                            route = tab.route,
+                            label = TranslationHelper.getTranslation(tab.titleKey, userLanguage),
+                            selectedIcon = tab.selectedIcon,
+                            unselectedIcon = tab.unselectedIcon
+                        )
+                    }
+                }
 
                 if (useNavigationRail) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
                     ) {
                         if (!showDarkFocusOverlay) {
-                            NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ) {
-                                Spacer(modifier = Modifier.weight(1f))
-                                bottomTabs.forEachIndexed { index, tab ->
-                                    val isSelected = selectedTabItem == index
-                                    val titleText = TranslationHelper.getTranslation(tab.titleKey, userLanguage)
-                                    NavigationRailItem(
-                                        selected = isSelected,
-                                        onClick = {
-                                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
-                                            selectedTabItem = index
-                                            AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
-                                            coroutineScope.launch {
-                                                pagerState.scrollToPage(index)
-                                            }
-                                        },
-                                        label = { Text(titleText) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = titleText
-                                            )
-                                        },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                        modifier = Modifier.testTag("nav_tab_${tab.route}")
-                                    )
+                            FloatingVerticalPillRail(
+                                tabs = floatingTabs,
+                                selectedIndex = selectedTabItem,
+                                animationsEnabled = animationsEnabled,
+                                onSelectTab = { index ->
+                                    val tab = bottomTabs[index]
+                                    selectedTabItem = index
+                                    isBottomBarCollapsed = index != 0
+                                    AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
+                                    coroutineScope.launch {
+                                        pagerState.scrollToPage(index)
+                                    }
                                 }
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                            )
                         }
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .windowInsetsPadding(WindowInsets.safeDrawing),
                             contentAlignment = Alignment.TopCenter
                         ) {
                             HorizontalPager(
@@ -536,13 +551,13 @@ fun YKSAppShell(
                                 flingBehavior = PagerDefaults.flingBehavior(
                                     state = pagerState,
                                     snapAnimationSpec = tween(
-                                        durationMillis = if (animationsEnabled) 80 else 0,
+                                        durationMillis = if (animationsEnabled) 60 else 0,
                                         easing = FastOutSlowInEasing
                                     )
                                 ),
                                 modifier = Modifier
                                     .fillMaxHeight()
-                                    .widthIn(max = 720.dp)
+                                    .widthIn(max = 820.dp)
                             ) { page ->
                                 when (page) {
                                     0 -> MainDashboardScreen(
@@ -554,6 +569,14 @@ fun YKSAppShell(
                                         onNavigateToAgenda = {
                                             AppActionLogger.logAction(context, "NAV", "open_agenda")
                                             isAgendaOpen = true
+                                        },
+                                        onNavigateToTodo = {
+                                            AppActionLogger.logAction(context, "NAV", "open_todo")
+                                            isTodoOpen = true
+                                        },
+                                        onNavigateToWeeklyPlan = {
+                                            AppActionLogger.logAction(context, "NAV", "open_weekly_plan")
+                                            isWeeklyPlanOpen = true
                                         },
                                         onNavigateToBookshelf = {
                                             AppActionLogger.logAction(context, "NAV", "open_bookshelf")
@@ -569,54 +592,43 @@ fun YKSAppShell(
                                                 AppActionLogger.logAction(context, "NAV", "open_parent_pairing")
                                                 isParentPairingOpen = true
                                             }
-                                        }
+                                        },
+                                        onScrollDirectionChange = { down -> isBottomBarCollapsed = down }
                                     )
-                                    1 -> TimerHubScreen(viewModel = viewModel)
-                                    2 -> StopwatchScreen(viewModel = viewModel)
+                                    1 -> AgendaHubScreen(
+                                        viewModel = viewModel,
+                                        onNavigateToAgenda = {
+                                            AppActionLogger.logAction(context, "NAV", "open_agenda")
+                                            isAgendaOpen = true
+                                        },
+                                        onNavigateToTodo = {
+                                            AppActionLogger.logAction(context, "NAV", "open_todo")
+                                            isTodoOpen = true
+                                        },
+                                        onNavigateToWeeklyPlan = {
+                                            AppActionLogger.logAction(context, "NAV", "open_weekly_plan")
+                                            isWeeklyPlanOpen = true
+                                        },
+                                        onNavigateToBookshelf = {
+                                            AppActionLogger.logAction(context, "NAV", "open_bookshelf")
+                                            isBookshelfOpen = true
+                                        },
+                                        onNavigateToStats = {
+                                            AppActionLogger.logAction(context, "NAV", "open_stats")
+                                            isStatsOpen = true
+                                        },
+                                        bottomBarClearance = 8.dp
+                                    )
+                                    2 -> TimerScreen(viewModel = viewModel, bottomBarClearance = 12.dp)
+                                    3 -> PomodoroScreen(viewModel = viewModel, bottomBarClearance = 12.dp)
+                                    4 -> StopwatchScreen(viewModel = viewModel, bottomBarClearance = 12.dp)
                                 }
                             }
                         }
                     }
                 } else {
                     Scaffold(
-                        contentWindowInsets = WindowInsets.safeDrawing,
-                        bottomBar = {
-                            if (!isSettingsOpen && !isAgendaOpen && !isBookshelfOpen && !isStatsOpen && !isParentPairingOpen && !showDarkFocusOverlay) {
-                                NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 2.dp
-                                ) {
-                                    bottomTabs.forEachIndexed { index, tab ->
-                                        val isSelected = selectedTabItem == index
-                                        val titleText = TranslationHelper.getTranslation(tab.titleKey, userLanguage)
-                                        NavigationBarItem(
-                                            selected = isSelected,
-                                            onClick = {
-                                                performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
-                                                selectedTabItem = index
-                                                AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
-                                                coroutineScope.launch {
-                                                    pagerState.scrollToPage(index)
-                                                }
-                                            },
-                                            label = { Text(titleText) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = titleText
-                                                )
-                                            },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                            ),
-                                            modifier = Modifier.testTag("nav_tab_${tab.route}")
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        contentWindowInsets = WindowInsets.safeDrawing
                     ) { innerPadding ->
                         Box(
                             modifier = Modifier
@@ -635,6 +647,18 @@ fun YKSAppShell(
                                     AgendaScreen(
                                         viewModel = viewModel,
                                         onBack = { isAgendaOpen = false }
+                                    )
+                                }
+                                isTodoOpen -> {
+                                    TodoScreen(
+                                        viewModel = viewModel,
+                                        onBack = { isTodoOpen = false }
+                                    )
+                                }
+                                isWeeklyPlanOpen -> {
+                                    WeeklyPlanScreen(
+                                        viewModel = viewModel,
+                                        onBack = { isWeeklyPlanOpen = false }
                                     )
                                 }
                                 isBookshelfOpen -> {
@@ -662,7 +686,7 @@ fun YKSAppShell(
                                         flingBehavior = PagerDefaults.flingBehavior(
                                             state = pagerState,
                                             snapAnimationSpec = tween(
-                                                durationMillis = if (animationsEnabled) 80 else 0,
+                                                durationMillis = if (animationsEnabled) 60 else 0,
                                                 easing = FastOutSlowInEasing
                                             )
                                         ),
@@ -679,6 +703,14 @@ fun YKSAppShell(
                                                     AppActionLogger.logAction(context, "NAV", "open_agenda")
                                                     isAgendaOpen = true
                                                 },
+                                                onNavigateToTodo = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_todo")
+                                                    isTodoOpen = true
+                                                },
+                                                onNavigateToWeeklyPlan = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_weekly_plan")
+                                                    isWeeklyPlanOpen = true
+                                                },
                                                 onNavigateToBookshelf = {
                                                     AppActionLogger.logAction(context, "NAV", "open_bookshelf")
                                                     isBookshelfOpen = true
@@ -693,13 +725,58 @@ fun YKSAppShell(
                                                         AppActionLogger.logAction(context, "NAV", "open_parent_pairing")
                                                         isParentPairingOpen = true
                                                     }
-                                                }
+                                                },
+                                                onScrollDirectionChange = { down -> isBottomBarCollapsed = down }
                                             )
-                                            1 -> TimerHubScreen(viewModel = viewModel)
-                                            2 -> StopwatchScreen(viewModel = viewModel)
+                                            1 -> AgendaHubScreen(
+                                                viewModel = viewModel,
+                                                onNavigateToAgenda = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_agenda")
+                                                    isAgendaOpen = true
+                                                },
+                                                onNavigateToTodo = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_todo")
+                                                    isTodoOpen = true
+                                                },
+                                                onNavigateToWeeklyPlan = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_weekly_plan")
+                                                    isWeeklyPlanOpen = true
+                                                },
+                                                onNavigateToBookshelf = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_bookshelf")
+                                                    isBookshelfOpen = true
+                                                },
+                                                onNavigateToStats = {
+                                                    AppActionLogger.logAction(context, "NAV", "open_stats")
+                                                    isStatsOpen = true
+                                                },
+                                                bottomBarClearance = 104.dp
+                                            )
+                                            2 -> TimerScreen(viewModel = viewModel, bottomBarClearance = 104.dp)
+                                            3 -> PomodoroScreen(viewModel = viewModel, bottomBarClearance = 104.dp)
+                                            4 -> StopwatchScreen(viewModel = viewModel, bottomBarClearance = 104.dp)
                                         }
                                     }
                                 }
+                            }
+
+                            if (!isSubPageOpen && !showDarkFocusOverlay) {
+                                FloatingPillBottomBar(
+                                    tabs = floatingTabs,
+                                    selectedIndex = selectedTabItem,
+                                    isCollapsed = isBottomBarCollapsed,
+                                    animationsEnabled = animationsEnabled,
+                                    onSelectTab = { index ->
+                                        val tab = bottomTabs[index]
+                                        selectedTabItem = index
+                                        isBottomBarCollapsed = index != 0
+                                        AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
+                                        coroutineScope.launch {
+                                            pagerState.scrollToPage(index)
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
                             }
                         }
                     }
@@ -730,9 +807,9 @@ fun YKSAppShell(
                 onDismiss = { viewModel.consumeWidgetSubjectPickerRequest() },
                 onStartWithSelection = { stage, subject ->
                     viewModel.startStopwatchWithSubjectFromWidget(stage, subject)
-                    selectedTabItem = 2
-                    viewModel.selectMainTab(2)
-                    coroutineScope.launch { pagerState.scrollToPage(2) }
+                    selectedTabItem = 4
+                    viewModel.selectMainTab(4)
+                    coroutineScope.launch { pagerState.scrollToPage(4) }
                 }
             )
         }
@@ -773,6 +850,35 @@ fun YKSAppShell(
                             Text(TranslationHelper.getTranslation("sync_reject_btn", userLanguage))
                         }
                     }
+                )
+            }
+        }
+
+        // Per-menu interactive tutorial overlay on first visit (persisted in backups)
+        if (isOnboarded && userRole == UserPreferences.ROLE_STUDENT && widgetSubjectPickerTrigger <= 0 && pendingIncomingSync == null && !isParentPairingOpen) {
+            val activeTutorialKey = if (showDarkFocusOverlay) {
+                TutorialCatalog.KEY_FOCUS_MODE
+            } else {
+                when {
+                    isSettingsOpen -> TutorialCatalog.KEY_SETTINGS
+                    isAgendaOpen -> TutorialCatalog.KEY_AGENDA
+                    isTodoOpen -> TutorialCatalog.KEY_TODO
+                    isWeeklyPlanOpen -> TutorialCatalog.KEY_WEEKLY_PLAN
+                    isBookshelfOpen -> TutorialCatalog.KEY_BOOKSHELF
+                    isStatsOpen -> TutorialCatalog.KEY_STATS
+                    selectedTabItem == 1 -> TutorialCatalog.KEY_AGENDA_HUB
+                    selectedTabItem == 2 -> TutorialCatalog.KEY_COUNTDOWN
+                    selectedTabItem == 3 -> TutorialCatalog.KEY_POMODORO
+                    selectedTabItem == 4 -> TutorialCatalog.KEY_STOPWATCH
+                    else -> TutorialCatalog.KEY_DASHBOARD
+                }
+            }
+            if (!completedTutorials.contains(activeTutorialKey)) {
+                InteractiveTutorialOverlay(
+                    visible = true,
+                    screenKey = activeTutorialKey,
+                    lang = userLanguage,
+                    onComplete = { viewModel.markTutorialSeen(activeTutorialKey) }
                 )
             }
         }
@@ -1486,12 +1592,6 @@ private fun FocusLongPressLapButton(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = Color.White.copy(alpha = 0.34f)
-        )
     }
 }
 

@@ -27,6 +27,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,32 +53,43 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.Timer
@@ -93,6 +106,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,6 +135,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.preferences.UserPreferences
+import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
 import com.example.util.LocalSyncHelper
@@ -128,13 +143,8 @@ import com.example.util.TranslationHelper
 import com.example.util.performAppHaptic
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private data class GuideSlide(
-    val id: String,
-    val imageRes: Int,
-    val titleKey: String,
-    val descKey: String
-)
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -152,7 +162,12 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     val motivationNotifMinute by viewModel.motivationNotifMinute.collectAsState()
     val agendaNotifHour by viewModel.agendaNotifHour.collectAsState()
     val agendaNotifMinute by viewModel.agendaNotifMinute.collectAsState()
-    var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome, 1 = Interactive Visual Guide, 2 = Quick Setup
+    val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
+    val currentThemePalette by viewModel.themePalette.collectAsState()
+    val currentThemeMode by viewModel.themeMode.collectAsState()
+    val isEffectiveDark = com.example.ui.theme.LocalIsDarkThemeActive.current
+    val animationsEnabled = LocalAnimationsEnabled.current && !isBatterySaverEnabled
+    var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome, 1 = Quick Setup
 
     var nameInput by remember { mutableStateOf("") }
     var selectedTarget by remember { mutableStateOf("YKS") } // "YKS", "LGS", "KPSS"
@@ -164,7 +179,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     var jsonPasteInput by remember { mutableStateOf("") }
 
     BackHandler(enabled = onboardingStep > 0 && !showWifiSyncDialog && !showRestoreDialog && !showRestoreChooserDialog) {
-        onboardingStep = if (onboardingStep == 2) 1 else 0
+        onboardingStep = 0
     }
 
     val context = LocalContext.current
@@ -288,7 +303,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Three step dots: Welcome -> Interactive Visual Guide -> Quick Setup
+            // Two step dots: Welcome -> Quick Setup
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,7 +311,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(0, 1, 2).forEach { stepIndex ->
+                listOf(0, 1).forEach { stepIndex ->
                     val isActive = onboardingStep == stepIndex
                     Box(
                         modifier = Modifier
@@ -316,24 +331,126 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
             if (onboardingStep == 0) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp)
                 ) {
+                    val primaryAccent = MaterialTheme.colorScheme.primary
+                    val angleRad: Float
+                    val pulseScale: Float
+                    if (animationsEnabled) {
+                        val infiniteTransition = rememberInfiniteTransition(label = "onboarding_spotlight")
+                        angleRad = infiniteTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = (2.0 * Math.PI).toFloat(),
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 6500, easing = LinearEasing),
+                                repeatMode = RepeatMode.Restart
+                            ),
+                            label = "spotlight_orbit"
+                        ).value
+                        pulseScale = infiniteTransition.animateFloat(
+                            initialValue = 0.88f,
+                            targetValue = 1.12f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+                                repeatMode = RepeatMode.Reverse
+                            ),
+                            label = "spotlight_pulse"
+                        ).value
+                    } else {
+                        angleRad = 0.9f
+                        pulseScale = 1f
+                    }
+
+                    val onboardingCutoutRes = R.drawable.onboarding_pencil_cutout
+                    val lightMaterialWhiteBackdrop = false
+
+                    // Pure transparent pencil cutout illuminated by an animated primary-color spotlight
                     Box(
                         modifier = Modifier
-                            .size(88.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .size(176.dp)
+                            .testTag("onboarding_pencil_spotlight"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.School,
-                            contentDescription = null,
-                            modifier = Modifier.size(44.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        if (lightMaterialWhiteBackdrop) {
+                            Box(
+                                modifier = Modifier
+                                    .size(164.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .border(
+                                        width = 1.dp,
+                                        color = primaryAccent.copy(alpha = 0.14f),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
+
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val baseRadius = size.minDimension * 0.44f
+                            // Soft central ambient halo
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.28f),
+                                        primaryAccent.copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = baseRadius * 1.12f * pulseScale
+                                ),
+                                radius = baseRadius * 1.12f * pulseScale,
+                                center = center
+                            )
+                            // Primary orbiting spotlight
+                            val orbitX = center.x + cos(angleRad) * (size.minDimension * 0.16f)
+                            val orbitY = center.y + sin(angleRad) * (size.minDimension * 0.20f)
+                            val spotCenter = Offset(orbitX, orbitY)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.42f),
+                                        primaryAccent.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = spotCenter,
+                                    radius = baseRadius * 0.72f
+                                ),
+                                radius = baseRadius * 0.72f,
+                                center = spotCenter
+                            )
+                            // Counter-orbit secondary soft glow for depth
+                            val oppX = center.x - cos(angleRad) * (size.minDimension * 0.12f)
+                            val oppY = center.y - sin(angleRad) * (size.minDimension * 0.16f)
+                            val oppCenter = Offset(oppX, oppY)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    ),
+                                    center = oppCenter,
+                                    radius = baseRadius * 0.56f
+                                ),
+                                radius = baseRadius * 0.56f,
+                                center = oppCenter
+                            )
+                        }
+
+                        Image(
+                            painter = painterResource(id = onboardingCutoutRes),
+                            contentDescription = TranslationHelper.getTranslation("welcome_title", lang),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(150.dp)
+                                .testTag("onboarding_pencil_image")
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
                         text = TranslationHelper.getTranslation("welcome_title", lang),
@@ -354,50 +471,81 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    Text(
+                        text = TranslationHelper.getTranslation("onboarding_welcome_tip", lang),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Restored "Bu Uygulamanın Sana Sunacakları" feature overview card
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_highlights_section"),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = TranslationHelper.getTranslation("intro_tools_title", lang),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(18.dp))
-
+                            Spacer(modifier = Modifier.height(12.dp))
+                            val featureBadges = remember(lang) {
+                                listOf(
+                                    Icons.Filled.Timer to TranslationHelper.getTranslation("badge_safak", lang),
+                                    Icons.Filled.HourglassBottom to TranslationHelper.getTranslation("tab_countdown", lang),
+                                    Icons.Filled.AvTimer to TranslationHelper.getTranslation("badge_pomodoro", lang),
+                                    Icons.Filled.Schedule to TranslationHelper.getTranslation("badge_stopwatch", lang),
+                                    Icons.Filled.CalendarMonth to TranslationHelper.getTranslation("badge_agenda", lang),
+                                    Icons.Filled.Checklist to TranslationHelper.getTranslation("badge_todo", lang),
+                                    Icons.Filled.DateRange to TranslationHelper.getTranslation("badge_weekly_plan", lang),
+                                    Icons.AutoMirrored.Filled.MenuBook to TranslationHelper.getTranslation("badge_bookshelf", lang),
+                                    Icons.Filled.BarChart to TranslationHelper.getTranslation("badge_stats", lang)
+                                )
+                            }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FeatureBadge(
-                                    icon = Icons.Filled.Timer,
-                                    label = TranslationHelper.getTranslation("badge_pomodoro", lang)
-                                )
-                                FeatureBadge(
-                                    icon = Icons.Filled.HourglassTop,
-                                    label = TranslationHelper.getTranslation("badge_timer", lang)
-                                )
-                                FeatureBadge(
-                                    icon = Icons.Filled.AvTimer,
-                                    label = TranslationHelper.getTranslation("badge_stopwatch", lang)
-                                )
-                                FeatureBadge(
-                                    icon = Icons.Filled.CalendarMonth,
-                                    label = TranslationHelper.getTranslation("badge_agenda", lang)
-                                )
-                                FeatureBadge(
-                                    icon = Icons.Filled.BarChart,
-                                    label = TranslationHelper.getTranslation("badge_stats", lang)
-                                )
+                                featureBadges.forEach { (icon, label) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -414,36 +562,15 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
-                            .testTag("onboarding_next_guide_btn"),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = TranslationHelper.getTranslation("onboarding_explore_btn", lang),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            performAppHaptic(view, AppHapticTone.KEY_TAP)
-                            onboardingStep = 2
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
                             .testTag("onboarding_next_step_1"),
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = TranslationHelper.getTranslation("onboarding_continue_btn", lang),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -465,180 +592,8 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         )
                     }
                 }
-            } else if (onboardingStep == 1) {
-                val slides = remember {
-                    listOf(
-                        GuideSlide("stopwatch", R.drawable.img_guide_stopwatch, "guide_stopwatch_title", "guide_stopwatch_desc"),
-                        GuideSlide("timer", R.drawable.img_guide_timer, "guide_timer_title", "guide_timer_desc"),
-                        GuideSlide("pomodoro", R.drawable.img_guide_pomodoro, "guide_pomodoro_title", "guide_pomodoro_desc"),
-                        GuideSlide("agenda", R.drawable.img_guide_agenda, "guide_agenda_title", "guide_agenda_desc"),
-                        GuideSlide("stats", R.drawable.img_guide_stats, "guide_stats_title", "guide_stats_desc")
-                    )
-                }
-                val pagerState = rememberPagerState(pageCount = { slides.size })
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = String.format(
-                                java.util.Locale.US,
-                                TranslationHelper.getTranslation("guide_step_fmt", lang),
-                                pagerState.currentPage + 1,
-                                slides.size
-                            ),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_guide_pager")
-                    ) { pageIndex ->
-                        val slide = slides[pageIndex]
-                        val titleText = TranslationHelper.getTranslation(slide.titleKey, lang)
-                        val descText = TranslationHelper.getTranslation(slide.descKey, lang)
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Image(
-                                    painter = painterResource(id = slide.imageRes),
-                                    contentDescription = titleText,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(210.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = titleText,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.testTag("guide_slide_title_${slide.id}")
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = descText,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        slides.forEachIndexed { idx, _ ->
-                            val isSel = pagerState.currentPage == idx
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isSel) 20.dp else 8.dp, 8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSel) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val isLastSlide = pagerState.currentPage == slides.lastIndex
-                    Button(
-                        onClick = {
-                            if (isLastSlide) {
-                                onboardingStep = 2
-                            } else {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("onboarding_guide_next_btn"),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = if (isLastSlide) {
-                                TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang)
-                            } else {
-                                TranslationHelper.getTranslation("guide_next_btn", lang)
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = {
-                                if (pagerState.currentPage > 0) {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                                    }
-                                } else {
-                                    onboardingStep = 0
-                                }
-                            },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("onboarding_guide_back_btn")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(TranslationHelper.getTranslation("onboarding_back_btn", lang))
-                        }
-                        TextButton(
-                            onClick = { onboardingStep = 2 },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("onboarding_guide_skip_btn")
-                        ) {
-                            Text(TranslationHelper.getTranslation("onboarding_skip_guide_btn", lang))
-                        }
-                    }
-                }
             } else {
-                // STEP 2: QUICK PROFILE SETUP (STUDENT vs PARENT + PROFILE USERNAME)
+                // STEP 1: QUICK PROFILE SETUP (STUDENT vs PARENT + PROFILE USERNAME)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = TranslationHelper.getTranslation("setup_title", lang),
@@ -1151,6 +1106,122 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                     },
                                     modifier = Modifier.testTag("onboarding_agenda_notif_switch")
                                 )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // THEME SELECTOR CARD (previews theme live; defers launcher icon swap until onboarding completes)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("onboarding_theme_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = TranslationHelper.getTranslation("theme_section_title", lang),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val paletteSpecs = listOf(
+                            UserPreferences.PALETTE_MATERIAL to (TranslationHelper.getTranslation("theme_palette_material", lang) to Color(0xFFE82555)),
+                            UserPreferences.PALETTE_SUBYE to (TranslationHelper.getTranslation("theme_palette_subye", lang) to Color(0xFF7D5A44)),
+                            UserPreferences.PALETTE_GOKCE to (TranslationHelper.getTranslation("theme_palette_gokce", lang) to Color(0xFF2E7BB8)),
+                            UserPreferences.PALETTE_AYDER to (TranslationHelper.getTranslation("theme_palette_ayder", lang) to Color(0xFF3B7A57)),
+                            UserPreferences.PALETTE_BOZKIR to (TranslationHelper.getTranslation("theme_palette_bozkir", lang) to Color(0xFFD97226))
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            paletteSpecs.forEach { (paletteKey, spec) ->
+                                val (title, swatchHex) = spec
+                                val isSelected = currentThemePalette == paletteKey
+
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                        )
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            viewModel.updateThemePalette(paletteKey)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("onboarding_palette_$paletteKey"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchHex)
+                                    )
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "SYSTEM" to TranslationHelper.getTranslation("theme_system", lang),
+                                "LIGHT" to TranslationHelper.getTranslation("theme_light", lang),
+                                "DARK" to TranslationHelper.getTranslation("theme_dark", lang)
+                            ).forEach { (mode, label) ->
+                                val isSelected = currentThemeMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                            viewModel.updateThemeMode(mode)
+                                        }
+                                        .testTag("onboarding_theme_mode_$mode"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

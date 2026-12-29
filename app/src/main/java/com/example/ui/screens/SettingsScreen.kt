@@ -136,6 +136,8 @@ import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.UserPreferences
+import com.example.ui.components.InteractiveTutorialOverlay
+import com.example.ui.components.TutorialCatalog
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
 import com.example.util.LocalSyncHelper
@@ -172,8 +174,9 @@ fun SettingsScreen(
     val currentTrack by viewModel.userTrack.collectAsState()
     val currentExamTarget by viewModel.examTarget.collectAsState()
     val currentYdtLang by viewModel.ydtLanguage.collectAsState()
-    val currentPitchBlackDark by viewModel.isPitchBlackDarkEnabled.collectAsState()
+    val currentThemePalette by viewModel.themePalette.collectAsState()
     val currentThemeMode by viewModel.themeMode.collectAsState()
+    val isEffectiveDark = com.example.ui.theme.LocalIsDarkThemeActive.current
     val currentSyncKey by viewModel.syncKey.collectAsState()
     val customTimers by viewModel.customTimers.collectAsState()
     val userRole by viewModel.userRole.collectAsState()
@@ -191,6 +194,7 @@ fun SettingsScreen(
     val discoveredPeers by viewModel.discoveredPeers.collectAsState()
     val lanTransferStatus by viewModel.lanTransferStatus.collectAsState()
     val toastEvent by viewModel.toastEvent.collectAsState()
+    val completedTutorials by viewModel.completedTutorials.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Genel, 1 = Yedekleme
 
@@ -824,6 +828,122 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             Text(
+                                text = TranslationHelper.getTranslation("theme_palette_title", lang),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val paletteSpecs = listOf(
+                                UserPreferences.PALETTE_MATERIAL to Triple(
+                                    TranslationHelper.getTranslation("theme_palette_material", lang),
+                                    Color(0xFFE82555),
+                                    listOf(Color(0xFFFFDCE6), Color(0xFF9A355A), Color(0xFF000000))
+                                ),
+                                UserPreferences.PALETTE_SUBYE to Triple(
+                                    TranslationHelper.getTranslation("theme_palette_subye", lang),
+                                    Color(0xFF7D5A44),
+                                    listOf(Color(0xFFE6D8C5), Color(0xFF967861), Color(0xFF000000))
+                                ),
+                                UserPreferences.PALETTE_GOKCE to Triple(
+                                    TranslationHelper.getTranslation("theme_palette_gokce", lang),
+                                    Color(0xFF2E7BB8),
+                                    listOf(Color(0xFFD3E8FA), Color(0xFF4F85A6), Color(0xFF000000))
+                                ),
+                                UserPreferences.PALETTE_AYDER to Triple(
+                                    TranslationHelper.getTranslation("theme_palette_ayder", lang),
+                                    Color(0xFF3B7A57),
+                                    listOf(Color(0xFFCFE7D8), Color(0xFF547D64), Color(0xFF000000))
+                                ),
+                                UserPreferences.PALETTE_BOZKIR to Triple(
+                                    TranslationHelper.getTranslation("theme_palette_bozkir", lang),
+                                    Color(0xFFD97226),
+                                    listOf(Color(0xFFEDD19E), Color(0xFFE5BF88), Color(0xFF000000))
+                                )
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                paletteSpecs.forEach { (paletteKey, spec) ->
+                                    val (title, primarySwatch, secondarySwatches) = spec
+                                    val isSelected = currentThemePalette == paletteKey
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                            )
+                                            .border(
+                                                width = if (isSelected) 2.dp else 1.dp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable {
+                                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                viewModel.updateThemePalette(paletteKey)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .testTag("settings_palette_$paletteKey"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(primarySwatch)
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(primarySwatch)
+                                            )
+                                            secondarySwatches.forEach { swatch ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatch)
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                                            shape = CircleShape
+                                                        )
+                                                )
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
                                 text = TranslationHelper.getTranslation("appearance_mode", lang),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
@@ -844,7 +964,7 @@ fun SettingsScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(44.dp)
+                                            .height(48.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                                             .border(
@@ -852,7 +972,10 @@ fun SettingsScreen(
                                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                                 shape = RoundedCornerShape(12.dp)
                                             )
-                                            .clickable { viewModel.updateThemeMode(mode) }
+                                            .clickable {
+                                                performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                viewModel.updateThemeMode(mode)
+                                            }
                                             .testTag("settings_theme_mode_$mode"),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -863,40 +986,6 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Pitch Black Dark Theme Switch right under Sistem / Açık / Koyu
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                    Text(
-                                        text = TranslationHelper.getTranslation("pitch_black_dark_title", lang),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = TranslationHelper.getTranslation("pitch_black_dark_desc", lang),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = currentPitchBlackDark,
-                                    onCheckedChange = {
-                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
-                                        viewModel.setPitchBlackDarkEnabled(it)
-                                    },
-                                    modifier = Modifier.testTag("settings_pitch_black_switch")
-                                )
                             }
                         }
                     }
@@ -1327,18 +1416,24 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
 
+                            val aboutIconBg = if (isEffectiveDark) Color(0xFF0B080A) else Color(0xFF191216)
                             Box(
                                 modifier = Modifier
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(Color.Black),
+                                    .background(aboutIconBg)
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(18.dp)
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.app_icon_pencil),
                                     contentDescription = "Başlayalım",
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(56.dp)
+                                    modifier = Modifier.size(60.dp)
                                 )
                             }
 
@@ -1818,6 +1913,18 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        if (selectedTab == 1 && !isParent &&
+            completedTutorials.contains(TutorialCatalog.KEY_SETTINGS) &&
+            !completedTutorials.contains(TutorialCatalog.KEY_BACKUP)
+        ) {
+            InteractiveTutorialOverlay(
+                visible = true,
+                screenKey = TutorialCatalog.KEY_BACKUP,
+                lang = lang,
+                onComplete = { viewModel.markTutorialSeen(TutorialCatalog.KEY_BACKUP) }
+            )
         }
     }
 

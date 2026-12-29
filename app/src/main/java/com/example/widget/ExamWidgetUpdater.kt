@@ -60,6 +60,7 @@ object ExamWidgetUpdater {
 
     fun resolveWidgetTheme(context: Context): WidgetThemePalette {
         val prefs = UserPreferences(context)
+        val palette = prefs.appThemePalette
         val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val isDark = when (prefs.appThemeMode) {
@@ -67,61 +68,180 @@ object ExamWidgetUpdater {
             "LIGHT" -> false
             else -> systemDark
         }
-        val isPitchBlack = isDark && prefs.isPitchBlackDarkEnabled
-        val accentColor = 0xFFFF2D75.toInt()
         val onPrimaryColor = Color.WHITE
 
-        return when {
-            isPitchBlack -> {
-                val bg = Color.BLACK
-                WidgetThemePalette(
-                    isDark = true,
-                    isPitchBlack = true,
-                    accentColor = accentColor,
-                    backgroundColor = bg,
-                    borderColor = ColorUtils.blendARGB(bg, accentColor, 0.28f),
-                    pillBackgroundColor = 0xFF3B0D20.toInt(),
-                    pillTextColor = 0xFFFFD9E5.toInt(),
-                    rowBackgroundColor = 0xFF140D11.toInt(),
-                    onSurfaceColor = Color.WHITE,
-                    onSurfaceVariantColor = 0xFFDFCBD4.toInt(),
-                    primaryColor = accentColor,
-                    onPrimaryColor = onPrimaryColor
-                )
+        return when (palette) {
+            UserPreferences.PALETTE_SUBYE -> {
+                val accent = if (isDark) 0xFFC8A48A.toInt() else 0xFF7D5A44.toInt()
+                if (isDark) {
+                    WidgetThemePalette(
+                        isDark = true,
+                        isPitchBlack = true,
+                        accentColor = accent,
+                        backgroundColor = Color.BLACK,
+                        borderColor = ColorUtils.blendARGB(Color.BLACK, accent, 0.30f),
+                        pillBackgroundColor = 0xFF38261B.toInt(),
+                        pillTextColor = 0xFFF1E1CE.toInt(),
+                        rowBackgroundColor = 0xFF14100D.toInt(),
+                        onSurfaceColor = Color.WHITE,
+                        onSurfaceVariantColor = 0xFFD2C4B4.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = 0xFF2B1A0F.toInt()
+                    )
+                } else {
+                    WidgetThemePalette(
+                        isDark = false,
+                        isPitchBlack = false,
+                        accentColor = accent,
+                        backgroundColor = 0xFFF4EFE6.toInt(),
+                        borderColor = 0xFFD8CCB9.toInt(),
+                        pillBackgroundColor = 0xFFE6D8C5.toInt(),
+                        pillTextColor = 0xFF3A2518.toInt(),
+                        rowBackgroundColor = 0xFFE9E0D2.toInt(),
+                        onSurfaceColor = 0xFF2B211A.toInt(),
+                        onSurfaceVariantColor = 0xFF635246.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = 0xFFFFFBF5.toInt()
+                    )
+                }
             }
-            isDark -> {
-                val bg = 0xFF20191D.toInt()
-                WidgetThemePalette(
-                    isDark = true,
-                    isPitchBlack = false,
-                    accentColor = accentColor,
-                    backgroundColor = bg,
-                    borderColor = 0xFF4A333E.toInt(),
-                    pillBackgroundColor = 0xFF4D1029.toInt(),
-                    pillTextColor = 0xFFFFD9E5.toInt(),
-                    rowBackgroundColor = 0xFF31242B.toInt(),
-                    onSurfaceColor = 0xFFF6EBF0.toInt(),
-                    onSurfaceVariantColor = 0xFFDEC8D2.toInt(),
-                    primaryColor = accentColor,
-                    onPrimaryColor = onPrimaryColor
-                )
+            UserPreferences.PALETTE_GOKCE -> {
+                val accent = if (isDark) 0xFF6FB4EC.toInt() else 0xFF2E7BB8.toInt()
+                if (isDark) {
+                    WidgetThemePalette(
+                        isDark = true,
+                        isPitchBlack = true,
+                        accentColor = accent,
+                        backgroundColor = Color.BLACK,
+                        borderColor = ColorUtils.blendARGB(Color.BLACK, accent, 0.30f),
+                        pillBackgroundColor = 0xFF0E2F49.toInt(),
+                        pillTextColor = 0xFFD3E8FA.toInt(),
+                        rowBackgroundColor = 0xFF0B131A.toInt(),
+                        onSurfaceColor = Color.WHITE,
+                        onSurfaceVariantColor = 0xFFB8CCE0.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = 0xFF072B47.toInt()
+                    )
+                } else {
+                    WidgetThemePalette(
+                        isDark = false,
+                        isPitchBlack = false,
+                        accentColor = accent,
+                        backgroundColor = 0xFFEFF5FC.toInt(),
+                        borderColor = 0xFFC7D8E6.toInt(),
+                        pillBackgroundColor = 0xFFD3E8FA.toInt(),
+                        pillTextColor = 0xFF0E3A5E.toInt(),
+                        rowBackgroundColor = 0xFFE0EDF7.toInt(),
+                        onSurfaceColor = 0xFF132331.toInt(),
+                        onSurfaceVariantColor = 0xFF486073.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = onPrimaryColor
+                    )
+                }
+            }
+            UserPreferences.PALETTE_AYDER -> {
+                val accent = if (isDark) 0xFF6BC08E.toInt() else 0xFF3B7A57.toInt()
+                if (isDark) {
+                    WidgetThemePalette(
+                        isDark = true,
+                        isPitchBlack = true,
+                        accentColor = accent,
+                        backgroundColor = Color.BLACK,
+                        borderColor = ColorUtils.blendARGB(Color.BLACK, accent, 0.30f),
+                        pillBackgroundColor = 0xFF123422.toInt(),
+                        pillTextColor = 0xFFCFE7D8.toInt(),
+                        rowBackgroundColor = 0xFF0B140F.toInt(),
+                        onSurfaceColor = Color.WHITE,
+                        onSurfaceVariantColor = 0xFFB6CDC0.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = 0xFF0A331C.toInt()
+                    )
+                } else {
+                    WidgetThemePalette(
+                        isDark = false,
+                        isPitchBlack = false,
+                        accentColor = accent,
+                        backgroundColor = 0xFFEEF5F0.toInt(),
+                        borderColor = 0xFFC4D6CA.toInt(),
+                        pillBackgroundColor = 0xFFCFE7D8.toInt(),
+                        pillTextColor = 0xFF133A25.toInt(),
+                        rowBackgroundColor = 0xFFDDEAE1.toInt(),
+                        onSurfaceColor = 0xFF16241C.toInt(),
+                        onSurfaceVariantColor = 0xFF486052.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = onPrimaryColor
+                    )
+                }
+            }
+            UserPreferences.PALETTE_BOZKIR -> {
+                val accent = if (isDark) 0xFFF0A254.toInt() else 0xFFD97226.toInt()
+                if (isDark) {
+                    WidgetThemePalette(
+                        isDark = true,
+                        isPitchBlack = true,
+                        accentColor = accent,
+                        backgroundColor = Color.BLACK,
+                        borderColor = ColorUtils.blendARGB(Color.BLACK, accent, 0.30f),
+                        pillBackgroundColor = 0xFF42240B.toInt(),
+                        pillTextColor = 0xFFF9E0BC.toInt(),
+                        rowBackgroundColor = 0xFF150F09.toInt(),
+                        onSurfaceColor = Color.WHITE,
+                        onSurfaceVariantColor = 0xFFDCC7A7.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = 0xFF422103.toInt()
+                    )
+                } else {
+                    WidgetThemePalette(
+                        isDark = false,
+                        isPitchBlack = false,
+                        accentColor = accent,
+                        backgroundColor = 0xFFFFF6E6.toInt(),
+                        borderColor = 0xFFE3CFAF.toInt(),
+                        pillBackgroundColor = 0xFFEDD19E.toInt(),
+                        pillTextColor = 0xFF4D2908.toInt(),
+                        rowBackgroundColor = 0xFFF7E6C8.toInt(),
+                        onSurfaceColor = 0xFF2C1D0E.toInt(),
+                        onSurfaceVariantColor = 0xFF6A4D33.toInt(),
+                        primaryColor = accent,
+                        onPrimaryColor = onPrimaryColor
+                    )
+                }
             }
             else -> {
-                val bg = 0xFFFFF8FA.toInt()
-                WidgetThemePalette(
-                    isDark = false,
-                    isPitchBlack = false,
-                    accentColor = accentColor,
-                    backgroundColor = bg,
-                    borderColor = 0xFFE5CED7.toInt(),
-                    pillBackgroundColor = 0xFFFFDCE8.toInt(),
-                    pillTextColor = 0xFF660027.toInt(),
-                    rowBackgroundColor = 0xFFF9EBF1.toInt(),
-                    onSurfaceColor = 0xFF1D1519.toInt(),
-                    onSurfaceVariantColor = 0xFF5D434F.toInt(),
-                    primaryColor = accentColor,
-                    onPrimaryColor = onPrimaryColor
-                )
+                val accentColor = 0xFFE82555.toInt()
+                if (isDark) {
+                    val bg = Color.BLACK
+                    WidgetThemePalette(
+                        isDark = true,
+                        isPitchBlack = true,
+                        accentColor = accentColor,
+                        backgroundColor = bg,
+                        borderColor = ColorUtils.blendARGB(bg, accentColor, 0.28f),
+                        pillBackgroundColor = 0xFF3B0D20.toInt(),
+                        pillTextColor = 0xFFFFD9E5.toInt(),
+                        rowBackgroundColor = 0xFF140D11.toInt(),
+                        onSurfaceColor = Color.WHITE,
+                        onSurfaceVariantColor = 0xFFDFCBD4.toInt(),
+                        primaryColor = accentColor,
+                        onPrimaryColor = onPrimaryColor
+                    )
+                } else {
+                    val bg = 0xFFFFF8FA.toInt()
+                    WidgetThemePalette(
+                        isDark = false,
+                        isPitchBlack = false,
+                        accentColor = accentColor,
+                        backgroundColor = bg,
+                        borderColor = 0xFFE5CED7.toInt(),
+                        pillBackgroundColor = 0xFFFFDCE6.toInt(),
+                        pillTextColor = 0xFF620020.toInt(),
+                        rowBackgroundColor = 0xFFF9EBF0.toInt(),
+                        onSurfaceColor = 0xFF1D1519.toInt(),
+                        onSurfaceVariantColor = 0xFF5D434F.toInt(),
+                        primaryColor = accentColor,
+                        onPrimaryColor = onPrimaryColor
+                    )
+                }
             }
         }
     }

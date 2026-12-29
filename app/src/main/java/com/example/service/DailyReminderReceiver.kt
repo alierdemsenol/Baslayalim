@@ -41,6 +41,7 @@ class DailyReminderReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 NotificationHelper.scheduleDailyReminders(context)
+                NotificationHelper.rescheduleAllTodoReminders(context)
             }
             NotificationHelper.ACTION_DAILY_MOTIVATION -> {
                 if (prefs.isMotivationNotificationEnabled && prefs.userRole != UserPreferences.ROLE_PARENT) {
@@ -78,6 +79,21 @@ class DailyReminderReceiver : BroadcastReceiver() {
                     AppActionLogger.logAction(context, "NOTIF", "daily_agenda_reminder")
                 }
                 NotificationHelper.scheduleDailyReminders(context)
+            }
+            NotificationHelper.ACTION_TODO_REMINDER -> {
+                val taskId = intent.getStringExtra(NotificationHelper.EXTRA_TODO_ID).orEmpty()
+                if (taskId.isNotBlank()) {
+                    val tasks = com.example.data.model.TodoTaskHelper.decodeList(prefs.todoTasksJson)
+                    val task = tasks.firstOrNull { it.id == taskId }
+                    if (task != null && !task.isDone && task.hasReminder) {
+                        NotificationHelper.showTodoReminderNotification(
+                            context = context,
+                            taskId = task.id,
+                            taskTitle = task.title
+                        )
+                        AppActionLogger.logAction(context, "NOTIF", "todo_reminder")
+                    }
+                }
             }
         }
     }

@@ -27,6 +27,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.example.data.database.AppDatabase
 import com.example.data.model.AgendaSubjectBullet
 import com.example.data.model.CustomTimer
@@ -41,6 +42,10 @@ import com.example.data.model.SavedPeerDevice
 import com.example.data.model.StudyReportEvaluator
 import com.example.data.model.StudySession
 import com.example.data.model.StudyStatsCalculator
+import com.example.data.model.TodoTask
+import com.example.data.model.TodoTaskHelper
+import com.example.data.model.WeeklyPlanHelper
+import com.example.data.model.WeeklyPlanItem
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.StudyRepository
 import com.example.util.ActiveTimerManager
@@ -148,11 +153,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAmoledModeEnabled = MutableStateFlow(prefs.isAmoledModeEnabled)
     val isAmoledModeEnabled: StateFlow<Boolean> = _isAmoledModeEnabled.asStateFlow()
 
-    private val _isPitchBlackDarkEnabled = MutableStateFlow(prefs.isPitchBlackDarkEnabled)
-    val isPitchBlackDarkEnabled: StateFlow<Boolean> = _isPitchBlackDarkEnabled.asStateFlow()
-
     private val _isOnboarded = MutableStateFlow(prefs.isOnboarded)
     val isOnboarded: StateFlow<Boolean> = _isOnboarded.asStateFlow()
+
+    private val _themePalette = MutableStateFlow(prefs.appThemePalette)
+    val themePalette: StateFlow<String> = _themePalette.asStateFlow()
 
     private val _themeMode = MutableStateFlow(prefs.appThemeMode)
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
@@ -198,6 +203,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _includeBooksInSync = MutableStateFlow(prefs.includeBooksInSync)
     val includeBooksInSync: StateFlow<Boolean> = _includeBooksInSync.asStateFlow()
+
+    private val _completedTutorials = MutableStateFlow(WeeklyPlanHelper.decodeTutorialSet(prefs.completedTutorialsJson))
+    val completedTutorials: StateFlow<Set<String>> = _completedTutorials.asStateFlow()
+
+    private val _todoTasks = MutableStateFlow(TodoTaskHelper.decodeList(prefs.todoTasksJson))
+    val todoTasks: StateFlow<List<TodoTask>> = _todoTasks.asStateFlow()
+
+    private val _weeklyPlans = MutableStateFlow(WeeklyPlanHelper.decodeList(prefs.weeklyPlansJson))
+    val weeklyPlans: StateFlow<List<WeeklyPlanItem>> = _weeklyPlans.asStateFlow()
 
     private val _selectedDashboardExamIndex = MutableStateFlow(prefs.selectedDashboardExamIndex)
     val selectedDashboardExamIndex: StateFlow<Int> = _selectedDashboardExamIndex.asStateFlow()
@@ -272,6 +286,22 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun todayDateStr(): String = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    private val _currentDayKey = MutableStateFlow(todayDateStr())
+    val currentDayKey: StateFlow<String> = _currentDayKey.asStateFlow()
+
+    fun refreshDayBoundary() {
+        val nowKey = todayDateStr()
+        if (_currentDayKey.value != nowKey) {
+            _currentDayKey.value = nowKey
+            refreshPreferencesState()
+            refreshExamCountdowns()
+            ExamWidgetUpdater.updateAllWidgets(getApplication())
+            AppActionLogger.logAction(getApplication(), "TIME", "day_changed=$nowKey")
+        } else {
+            _isTodayQuoteDemoted.value = (prefs.quoteDemotedDateStr == nowKey)
+        }
+    }
+
     private val _isTodayQuoteDemoted = MutableStateFlow(prefs.quoteDemotedDateStr == todayDateStr())
     val isTodayQuoteDemoted: StateFlow<Boolean> = _isTodayQuoteDemoted.asStateFlow()
 
@@ -334,6 +364,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private var lanDiscoveryJob: Job? = null
     private var lanSyncServerJob: Job? = null
+    private var autoLanSyncJob: Job? = null
+    private val _isAgendaEditing = MutableStateFlow(false)
+    private val _isAppForeground = MutableStateFlow(true)
 
     private val _todayQuote = MutableStateFlow(
         MotivationalQuotes.getQuoteForUsageDay(prefs.usageDaysCount, _userLanguage.value)
@@ -352,6 +385,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateThemePalette(palette: String) {
+        val clean = UserPreferences.normalizePalette(palette)
+        prefs.appThemePalette = clean
+        _themePalette.value = clean
+        _accentColorHex.value = UserPreferences.accentHexForPalette(clean)
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "theme_palette=$clean")
+        ExamWidgetUpdater.updateAllWidgets(getApplication())
+    }
+
     fun updateThemeMode(mode: String) {
         prefs.appThemeMode = mode
         _themeMode.value = mode
@@ -360,10 +402,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateAccentColorHex(hex: String) {
-        val unified = UserPreferences.UNIFIED_PINK_HEX
-        prefs.appAccentColorHex = unified
-        _accentColorHex.value = unified
-        AppActionLogger.logAction(getApplication(), "SETTINGS", "accent_locked_pink")
+        val currentAccent = UserPreferences.accentHexForPalette(_themePalette.value)
+        prefs.appAccentColorHex = currentAccent
+        _accentColorHex.value = currentAccent
+        AppActionLogger.logAction(getApplication(), "SETTINGS", "accent_palette=${_themePalette.value}")
         ExamWidgetUpdater.updateAllWidgets(getApplication())
     }
 
@@ -375,6 +417,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshPreferencesState() {
         val lang = UserPreferences.resolveSystemLanguage()
+        _themePalette.value = prefs.appThemePalette
         _themeMode.value = prefs.appThemeMode
         _accentColorHex.value = prefs.appAccentColorHex
         _syncKey.value = prefs.syncKey
@@ -390,10 +433,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedParentDevices.value = SavedPeerDevice.decodeList(prefs.savedParentDevicesJson)
         _savedBooks.value = SavedBookHelper.decodeList(prefs.savedBooksJson)
         _includeBooksInSync.value = prefs.includeBooksInSync
+        _completedTutorials.value = WeeklyPlanHelper.decodeTutorialSet(prefs.completedTutorialsJson)
+        _todoTasks.value = TodoTaskHelper.decodeList(prefs.todoTasksJson)
+        _weeklyPlans.value = WeeklyPlanHelper.decodeList(prefs.weeklyPlansJson)
         _isOnboarded.value = prefs.isOnboarded
         _userLanguage.value = lang
         _isAmoledModeEnabled.value = prefs.isAmoledModeEnabled
-        _isPitchBlackDarkEnabled.value = prefs.isPitchBlackDarkEnabled
         _selectedDashboardExamIndex.value = prefs.selectedDashboardExamIndex
         _selectedDashboardExamTitle.value = prefs.selectedDashboardExamTitle
         _selectedTimerHubTab.value = prefs.selectedTimerHubTab
@@ -500,13 +545,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedParentDevices.value = emptyList()
         _savedBooks.value = emptyList()
         _includeBooksInSync.value = true
+        _completedTutorials.value = emptySet()
+        _todoTasks.value = emptyList()
+        _weeklyPlans.value = emptyList()
         _parentSnapshot.value = null
         _parentStats.value = DashboardStats()
         _parentWeeklyStats.value = DashboardStats()
         _deviceUniqueCode.value = prefs.deviceUniqueCode
         _isOnboarded.value = false
         _isAmoledModeEnabled.value = false
-        _isPitchBlackDarkEnabled.value = false
         _selectedDashboardExamIndex.value = 0
         _selectedDashboardExamTitle.value = ""
         _selectedTimerHubTab.value = 0
@@ -555,16 +602,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectMainTab(tab: Int) {
-        val clamped = tab.coerceIn(0, 2)
+        val clamped = tab.coerceIn(0, 4)
         prefs.selectedMainTab = clamped
         _selectedMainTab.value = clamped
-    }
-
-    fun setPitchBlackDarkEnabled(enabled: Boolean) {
-        prefs.isPitchBlackDarkEnabled = enabled
-        _isPitchBlackDarkEnabled.value = enabled
-        AppActionLogger.logAction(getApplication(), "SETTINGS", "pitch_black_dark=$enabled")
-        ExamWidgetUpdater.updateAllWidgets(getApplication())
     }
 
     fun setMotivationNotificationEnabled(enabled: Boolean) {
@@ -601,6 +641,97 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _agendaNotifMinute.value = safeM
         NotificationHelper.scheduleDailyReminders(getApplication())
         AppActionLogger.logAction(getApplication(), "SETTINGS", "agenda_time=${safeH}:${safeM}")
+    }
+
+    // ==========================================
+    // 0.4 INTERACTIVE TUTORIALS, TODO LIST & WEEKLY PLANNER
+    // ==========================================
+    fun hasSeenTutorial(screenKey: String): Boolean {
+        return _completedTutorials.value.contains(screenKey.trim())
+    }
+
+    fun markTutorialSeen(screenKey: String) {
+        val clean = screenKey.trim()
+        if (clean.isEmpty() || _completedTutorials.value.contains(clean)) return
+        val updated = _completedTutorials.value + clean
+        _completedTutorials.value = updated
+        prefs.completedTutorialsJson = WeeklyPlanHelper.encodeTutorialSet(updated)
+        AppActionLogger.logAction(getApplication(), "TUTORIAL", "seen=$clean")
+    }
+
+    fun addTodoTask(
+        title: String,
+        dateKey: String,
+        reminderHour: Int? = null,
+        reminderMinute: Int? = null
+    ) {
+        val prevIds = _todoTasks.value.map { it.id }.toHashSet()
+        val updated = TodoTaskHelper.addTask(_todoTasks.value, title, dateKey, reminderHour, reminderMinute)
+        if (updated !== _todoTasks.value) {
+            _todoTasks.value = updated
+            prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
+            updated.firstOrNull { it.id !in prevIds }?.let { created ->
+                NotificationHelper.scheduleTodoReminder(getApplication(), created)
+            }
+            AppActionLogger.logAction(getApplication(), "TODO", "add")
+        }
+    }
+
+    fun toggleTodoTask(taskId: String) {
+        val updated = TodoTaskHelper.toggleTask(_todoTasks.value, taskId)
+        _todoTasks.value = updated
+        prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
+        updated.firstOrNull { it.id == taskId }?.let { task ->
+            if (task.isDone) {
+                NotificationHelper.cancelTodoReminder(getApplication(), taskId)
+            } else {
+                NotificationHelper.scheduleTodoReminder(getApplication(), task)
+            }
+        }
+    }
+
+    fun updateTodoTask(
+        taskId: String,
+        newTitle: String,
+        newDateKey: String,
+        reminderHour: Int? = null,
+        reminderMinute: Int? = null
+    ) {
+        val updated = TodoTaskHelper.updateTask(_todoTasks.value, taskId, newTitle, newDateKey, reminderHour, reminderMinute)
+        _todoTasks.value = updated
+        prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
+        updated.firstOrNull { it.id == taskId }?.let { task ->
+            NotificationHelper.scheduleTodoReminder(getApplication(), task)
+        }
+        AppActionLogger.logAction(getApplication(), "TODO", "edit")
+    }
+
+    fun deleteTodoTask(taskId: String) {
+        val updated = TodoTaskHelper.deleteTask(_todoTasks.value, taskId)
+        _todoTasks.value = updated
+        prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
+        NotificationHelper.cancelTodoReminder(getApplication(), taskId)
+        AppActionLogger.logAction(getApplication(), "TODO", "delete")
+    }
+
+    fun upsertWeeklyPlanItem(item: WeeklyPlanItem) {
+        val updated = WeeklyPlanHelper.upsertItem(_weeklyPlans.value, item)
+        _weeklyPlans.value = updated
+        prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
+        AppActionLogger.logAction(getApplication(), "WEEKLY_PLAN", "upsert")
+    }
+
+    fun toggleWeeklyPlanItem(itemId: String) {
+        val updated = WeeklyPlanHelper.toggleCompleted(_weeklyPlans.value, itemId)
+        _weeklyPlans.value = updated
+        prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
+    }
+
+    fun deleteWeeklyPlanItem(itemId: String) {
+        val updated = WeeklyPlanHelper.deleteItem(_weeklyPlans.value, itemId)
+        _weeklyPlans.value = updated
+        prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
+        AppActionLogger.logAction(getApplication(), "WEEKLY_PLAN", "delete")
     }
 
     // ==========================================
@@ -702,11 +833,56 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _toastEvent.value = String.format(Locale.US, t("bookshelf_completed_toast_fmt"), fullTitle)
     }
 
+    fun uncompleteBook(entry: SavedBookEntry) {
+        val updated = SavedBookHelper.uncompleteBook(_savedBooks.value, entry, System.currentTimeMillis())
+        _savedBooks.value = updated
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+        viewModelScope.launch {
+            ExamWidgetUpdater.updateAllWidgets(getApplication())
+        }
+        AppActionLogger.logAction(getApplication(), "BOOKSHELF", "restore")
+        _toastEvent.value = String.format(Locale.US, t("bookshelf_restored_toast_fmt"), entry.displayFullTitle())
+    }
+
     fun deleteBookFromLibrary(entry: SavedBookEntry) {
         val updated = SavedBookHelper.deleteBook(_savedBooks.value, entry)
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "delete")
+    }
+
+    fun mergeBooks(source: SavedBookEntry, target: SavedBookEntry) {
+        if (SavedBookHelper.isSameBookIdentity(source, target)) return
+        val tr = Locale.forLanguageTag("tr")
+        val targetTitle = target.displayFullTitle().trim()
+        val sourceAliases = setOf(
+            source.bookName.trim().lowercase(tr),
+            source.displayFullTitle().trim().lowercase(tr)
+        ).filter { it.isNotEmpty() }.toSet()
+
+        val updatedBooks = SavedBookHelper.mergeBooks(_savedBooks.value, source, target)
+        _savedBooks.value = updatedBooks
+        prefs.savedBooksJson = SavedBookHelper.encodeList(updatedBooks)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val db = AppDatabase.getDatabase(getApplication())
+                val rewritten = db.withTransaction {
+                    repository.mergeBookReferencesInNotes(sourceAliases, targetTitle)
+                }
+                ExamWidgetUpdater.updateAllWidgets(getApplication())
+                AppActionLogger.logAction(getApplication(), "BOOKSHELF", "merge rewritten=$rewritten")
+                withContext(Dispatchers.Main) {
+                    _toastEvent.value = String.format(
+                        Locale.US,
+                        t("bookshelf_merged_toast_fmt"),
+                        targetTitle
+                    )
+                }
+            } catch (e: Exception) {
+                AppActionLogger.logError(getApplication(), "BOOKSHELF", "merge_err:${e.javaClass.simpleName}")
+            }
+        }
     }
 
     fun getSuggestedBooksFor(examStage: String, subject: String, query: String = ""): List<String> {
@@ -780,22 +956,28 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     },
                     onConfirmIncomingSync = { request ->
-                        val deferred = CompletableDeferred<Boolean>()
-                        withContext(Dispatchers.Main.immediate) {
-                            incomingSyncDeferred?.complete(false)
-                            incomingSyncDeferred = deferred
-                            _pendingIncomingSync.value = request
-                        }
-                        val decision = withTimeoutOrNull(30_000L) {
-                            deferred.await()
-                        } ?: false
-                        withContext(Dispatchers.Main.immediate) {
-                            if (incomingSyncDeferred === deferred) {
-                                incomingSyncDeferred = null
-                                _pendingIncomingSync.value = null
+                        val isSavedAutoPeer = !request.isParentPush &&
+                            _savedTransferDevices.value.any { it.ip.isNotBlank() && it.ip == request.senderIp }
+                        if (isSavedAutoPeer && isIdleForAutoLanSync()) {
+                            true
+                        } else {
+                            val deferred = CompletableDeferred<Boolean>()
+                            withContext(Dispatchers.Main.immediate) {
+                                incomingSyncDeferred?.complete(false)
+                                incomingSyncDeferred = deferred
+                                _pendingIncomingSync.value = request
                             }
+                            val decision = withTimeoutOrNull(30_000L) {
+                                deferred.await()
+                            } ?: false
+                            withContext(Dispatchers.Main.immediate) {
+                                if (incomingSyncDeferred === deferred) {
+                                    incomingSyncDeferred = null
+                                    _pendingIncomingSync.value = null
+                                }
+                            }
+                            decision
                         }
-                        decision
                     },
                     onStatus = { msg ->
                         _lanTransferStatus.value = msg
@@ -850,6 +1032,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedTransferDevices.value = trimmed
         prefs.savedTransferDevicesJson = SavedPeerDevice.encodeList(trimmed)
         _toastEvent.value = t("device_saved_toast")
+        evaluateAutoLanSyncState()
     }
 
     fun removeTransferDevice(id: String) {
@@ -857,6 +1040,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedTransferDevices.value = updated
         prefs.savedTransferDevicesJson = SavedPeerDevice.encodeList(updated)
         _toastEvent.value = t("device_removed_toast")
+        evaluateAutoLanSyncState()
     }
 
     fun saveParentDevice(peer: DiscoveredPeer) {
@@ -921,8 +1105,73 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAgendaEditing(editing: Boolean) {
+        _isAgendaEditing.value = editing
+        evaluateAutoLanSyncState()
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        _isAppForeground.value = foreground
+        if (foreground) {
+            evaluateAutoLanSyncState()
+        } else {
+            stopIdleAutoLanSyncLoop()
+        }
+    }
+
+    fun isIdleForAutoLanSync(): Boolean {
+        if (_userRole.value != UserPreferences.ROLE_STUDENT) return false
+        if (_isAgendaEditing.value) return false
+        if (_timerIsRunning.value || _timerIsPaused.value) return false
+        if (_pomodoroState.value != PomodoroState.IDLE) return false
+        if (_stopwatchIsRunning.value || _stopwatchElapsedMillis.value > 0L) return false
+        if (_isLanDiscoveryActive.value || _isSyncListenerRunning.value) return false
+        return true
+    }
+
+    fun evaluateAutoLanSyncState() {
+        val eligible = _isAppForeground.value &&
+            _savedTransferDevices.value.isNotEmpty() &&
+            isIdleForAutoLanSync()
+        if (!eligible) {
+            stopIdleAutoLanSyncLoop()
+            return
+        }
+        if (autoLanSyncJob?.isActive == true) return
+        autoLanSyncJob = viewModelScope.launch {
+            delay(4_000L)
+            while (_isAppForeground.value && _savedTransferDevices.value.isNotEmpty() && isIdleForAutoLanSync()) {
+                val appCtx = getApplication<Application>()
+                if (LocalSyncHelper.isConnectedToWifi(appCtx)) {
+                    val peers = _savedTransferDevices.value.filter { it.ip.isNotBlank() && it.ip != "127.0.0.1" }
+                    var anySynced = false
+                    for (peer in peers) {
+                        if (!_isAppForeground.value || !isIdleForAutoLanSync()) break
+                        val ok = LocalSyncHelper.trySilentAutoSyncWithSavedPeer(
+                            context = appCtx,
+                            hostIp = peer.ip,
+                            port = peer.port
+                        )
+                        if (ok) anySynced = true
+                    }
+                    if (anySynced) {
+                        refreshPreferencesState()
+                        ExamWidgetUpdater.updateAllWidgets(appCtx)
+                    }
+                }
+                delay(90_000L)
+            }
+        }
+    }
+
+    private fun stopIdleAutoLanSyncLoop() {
+        autoLanSyncJob?.cancel()
+        autoLanSyncJob = null
+    }
+
     override fun onCleared() {
         super.onCleared()
+        stopIdleAutoLanSyncLoop()
         stopLanDiscovery()
         batterySaverReceiver?.let { receiver ->
             try {
@@ -1568,6 +1817,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             if (totalWorkSec > 0) {
+                val endMs = System.currentTimeMillis()
+                val startMs = (endMs - totalWorkSec * 1000L).coerceAtLeast(1L)
                 val session = StudySession(
                     subject = subj,
                     durationSeconds = totalWorkSec,
@@ -1576,7 +1827,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                     emergencyCount = 0,
                     examStage = stage
                 )
-                repository.insertSession(session)
+                repository.insertSessionAcrossDays(session, startMs, endMs)
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
             }
             AppActionLogger.logAction(getApplication(), "POMODORO", "finish_early dur=${totalWorkSec}s")
@@ -1835,15 +2086,19 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 val subjName = if (tm.isDenemeMode) tm.denemeType else tm.subject
                 val sessType = if (tm.isDenemeMode) "DENEME" else "SAYAÇ"
-                repository.insertSession(
-                    StudySession(
+                val endMs = System.currentTimeMillis()
+                val startMs = (endMs - elapsedSec.toLong() * 1000L).coerceAtLeast(1L)
+                repository.insertSessionAcrossDays(
+                    session = StudySession(
                         subject = subjName,
                         durationSeconds = elapsedSec.toLong(),
                         sessionType = sessType,
                         blocksCompleted = 1,
                         emergencyCount = 0,
                         examStage = tm.examStage
-                    )
+                    ),
+                    startEpochMs = startMs,
+                    endEpochMs = endMs
                 )
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
             }
@@ -1975,6 +2230,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         ActiveTimerManager.resetStopwatch(getApplication())
 
+        val swEndMs = System.currentTimeMillis()
+        val swStartMs = snap.stopwatch.startEpochMs.takeIf { it in 1 until swEndMs }
+            ?: (swEndMs - durationSec * 1000L).coerceAtLeast(1L)
         val hasExtraDetails = testCountOverride > 0 || questionCountOverride > 0 || cleanReview.isNotEmpty()
         if (durationSec > 0 || hasExtraDetails) {
             val effSubj = subj.ifBlank { "Karışık" }
@@ -1989,7 +2247,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                         emergencyCount = 0,
                         examStage = stage
                     )
-                    repository.insertSession(session, sourceBook = combinedBook)
+                    repository.insertSessionAcrossDays(session, swStartMs, swEndMs, sourceBook = combinedBook)
                 }
                 if (testCountOverride > 0 || questionCountOverride > 0) {
                     repository.appendAgendaBullet(
@@ -2072,19 +2330,23 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         if (validPairs.isNotEmpty()) {
             val today = todayDateStr()
             viewModelScope.launch {
-                val baseTs = System.currentTimeMillis()
+                val totalSegSec = validPairs.sumOf { it.durationSec }.coerceAtLeast(1L)
+                val endTs = System.currentTimeMillis()
+                var cursorStartMs = (endTs - totalSegSec * 1000L).coerceAtLeast(1L)
                 withContext(Dispatchers.IO) {
                     validPairs.forEachIndexed { idx, seg ->
+                        val segEndMs = if (idx == validPairs.lastIndex) endTs else (cursorStartMs + seg.durationSec * 1000L)
                         val session = StudySession(
                             subject = seg.subject.ifBlank { "Karışık" },
                             durationSeconds = seg.durationSec,
                             sessionType = "KRONOMETRE",
                             blocksCompleted = 1,
                             emergencyCount = 0,
-                            timestamp = baseTs + idx.toLong(),
+                            timestamp = segEndMs,
                             examStage = examStageOverride
                         )
-                        repository.insertSession(session, sourceBook = seg.combinedBook)
+                        repository.insertSessionAcrossDays(session, cursorStartMs, segEndMs, sourceBook = seg.combinedBook)
+                        cursorStartMs = segEndMs
                     }
                     val lastSeg = validPairs.last()
                     val effSubj = lastSeg.subject.ifBlank { "Karışık" }
@@ -2141,7 +2403,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     val allNotes: StateFlow<List<DailyNote>> = repository.allNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes) { sessions, notes ->
+    val dashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes, _currentDayKey) { sessions, notes, _ ->
         StudyStatsCalculator.compute(
             sessions = sessions,
             notes = notes,
@@ -2151,7 +2413,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
-    val weeklyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes) { sessions, notes ->
+    val weeklyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes, _currentDayKey) { sessions, notes, _ ->
         StudyStatsCalculator.computeWeekly(
             sessions = sessions,
             notes = notes,
@@ -2161,7 +2423,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
-    val monthlyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes) { sessions, notes ->
+    val monthlyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes, _currentDayKey) { sessions, notes, _ ->
         StudyStatsCalculator.computeMonthly(
             sessions = sessions,
             notes = notes,
@@ -2416,6 +2678,9 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             _lastReportedWeekKey.value = ""
             _lastReportedMonthKey.value = ""
             _includeBooksInSync.value = true
+            _completedTutorials.value = emptySet()
+            _todoTasks.value = emptyList()
+            _weeklyPlans.value = emptyList()
             _isMotivationNotificationEnabled.value = false
             _motivationNotifHour.value = 6
             _motivationNotifMinute.value = 0

@@ -51,15 +51,18 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -95,6 +98,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.SavedBookEntry
+import com.example.data.model.SavedBookHelper
 import com.example.data.model.StudyStatsCalculator
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
@@ -119,6 +124,7 @@ fun StatisticsScreen(
     val lang by viewModel.userLanguage.collectAsStateWithLifecycle()
     val userTrack by viewModel.userTrack.collectAsStateWithLifecycle()
     val examTarget by viewModel.examTarget.collectAsStateWithLifecycle()
+    val ydtLanguage by viewModel.ydtLanguage.collectAsStateWithLifecycle()
     val userName by viewModel.userName.collectAsStateWithLifecycle()
     val allSessions by viewModel.allSessions.collectAsStateWithLifecycle()
     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
@@ -139,6 +145,9 @@ fun StatisticsScreen(
     var selectedStageFilter by remember { mutableStateOf("ALL") }
     var isSessionsExpanded by remember { mutableStateOf(false) }
     var isNotesExpanded by remember { mutableStateOf(false) }
+    var editingCompletedBook by remember { mutableStateOf<SavedBookEntry?>(null) }
+    var mergingCompletedBook by remember { mutableStateOf<SavedBookEntry?>(null) }
+    var expandedCompletedBookKey by remember { mutableStateOf<String?>(null) }
 
     val activeStats = when (selectedPeriod) {
         StatsPeriod.WEEK -> weeklyStats
@@ -942,21 +951,34 @@ fun StatisticsScreen(
                             )
                         } else {
                             val completedDateFmt = remember { SimpleDateFormat("dd.MM.yyyy", Locale.US) }
-                            completedBooks.forEach { book ->
+                            completedBooks.forEachIndexed { idx, book ->
                                 val stLabel = if (book.examStage.isNotBlank()) book.examStage else ""
-                                val dateText = if (book.completedAt > 0L) {
-                                    completedDateFmt.format(Date(book.completedAt))
+                                val addedText = if (book.addedAt > 0L) {
+                                    String.format(
+                                        TranslationHelper.getTranslation("bookshelf_added_date_fmt", lang),
+                                        completedDateFmt.format(Date(book.addedAt))
+                                    )
                                 } else ""
+                                val completedText = if (book.completedAt > 0L) {
+                                    String.format(
+                                        TranslationHelper.getTranslation("bookshelf_completed_date_fmt", lang),
+                                        completedDateFmt.format(Date(book.completedAt))
+                                    )
+                                } else ""
+                                val rowKey = "${book.examStage}|${book.subject}|${book.publisher}|${book.bookName}|$idx"
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Text(
                                             text = book.displayFullTitle(),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
@@ -973,14 +995,77 @@ fun StatisticsScreen(
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         }
+                                        val datesLine = listOf(addedText, completedText).filter { it.isNotBlank() }.joinToString(" • ")
+                                        if (datesLine.isNotBlank()) {
+                                            Text(
+                                                text = datesLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                    if (dateText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = dateText,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    Box {
+                                        IconButton(
+                                            onClick = {
+                                                performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                                expandedCompletedBookKey = rowKey
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("stats_completed_book_menu_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.MoreVert,
+                                                contentDescription = TranslationHelper.getTranslation("more_options", lang),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = expandedCompletedBookKey == rowKey,
+                                            onDismissRequest = { expandedCompletedBookKey = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                                text = { Text(TranslationHelper.getTranslation("edit", lang)) },
+                                                modifier = Modifier.testTag("stats_completed_edit_btn"),
+                                                onClick = {
+                                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                    expandedCompletedBookKey = null
+                                                    editingCompletedBook = book
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Filled.MergeType, contentDescription = null) },
+                                                text = { Text(TranslationHelper.getTranslation("bookshelf_merge_btn", lang)) },
+                                                enabled = savedBooks.size >= 2,
+                                                modifier = Modifier.testTag("stats_completed_merge_btn"),
+                                                onClick = {
+                                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                                    expandedCompletedBookKey = null
+                                                    mergingCompletedBook = book
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                                text = { Text(TranslationHelper.getTranslation("bookshelf_restore_to_shelf", lang)) },
+                                                modifier = Modifier.testTag("stats_completed_restore_btn"),
+                                                onClick = {
+                                                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                                                    expandedCompletedBookKey = null
+                                                    viewModel.uncompleteBook(book)
+                                                    Toast.makeText(
+                                                        context,
+                                                        String.format(
+                                                            TranslationHelper.getTranslation("bookshelf_restored_toast_fmt", lang),
+                                                            book.displayFullTitle()
+                                                        ),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1222,6 +1307,65 @@ fun StatisticsScreen(
                         .testTag("stats_license_footer")
                 )
             }
+        }
+    }
+
+    editingCompletedBook?.let { target ->
+        BookFormDialog(
+            title = TranslationHelper.getTranslation("bookshelf_edit_book_title", lang),
+            initialStage = target.examStage,
+            initialSubject = target.subject,
+            initialBookName = target.bookName,
+            initialPublisher = target.publisher,
+            isEditing = true,
+            examTarget = examTarget,
+            userTrack = userTrack,
+            ydtLanguage = ydtLanguage,
+            viewModel = viewModel,
+            lang = lang,
+            dialogTag = "stats_completed_edit_dialog",
+            nameInputTag = "stats_completed_edit_name_input",
+            confirmBtnTag = "stats_completed_edit_confirm_btn",
+            onDismiss = { editingCompletedBook = null },
+            onDelete = {
+                performAppHaptic(view, AppHapticTone.CONFIRM)
+                viewModel.deleteBookFromLibrary(target)
+                editingCompletedBook = null
+            },
+            onMergeRequest = if (savedBooks.size >= 2) {
+                {
+                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                    mergingCompletedBook = target
+                    editingCompletedBook = null
+                }
+            } else null,
+            onSave = { stage, subject, updatedName, updatedPublisher ->
+                performAppHaptic(view, AppHapticTone.CONFIRM)
+                viewModel.updateBookInLibrary(
+                    oldEntry = target,
+                    newBookNameInput = updatedName,
+                    newStage = stage,
+                    newSubject = subject,
+                    newPublisher = updatedPublisher
+                )
+                editingCompletedBook = null
+            }
+        )
+    }
+
+    mergingCompletedBook?.let { sourceInit ->
+        if (savedBooks.size >= 2) {
+            MergeBooksDialog(
+                books = remember(savedBooks) { SavedBookHelper.sortBooksByBranch(savedBooks) },
+                initialSource = sourceInit,
+                lang = lang,
+                onDismiss = { mergingCompletedBook = null },
+                onConfirmMerge = { source, target ->
+                    performAppHaptic(view, AppHapticTone.CONFIRM)
+                    viewModel.mergeBooks(source, target)
+                    mergingCompletedBook = null
+                }
+            )
         }
     }
 

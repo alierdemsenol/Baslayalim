@@ -757,8 +757,17 @@ object ActiveTimerManager {
                         emergencyCount = 0,
                         examStage = tm.examStage
                     )
-                    db.studySessionDao().insertSession(session)
-                    StudyRepository.appendSessionToAgenda(db.studySessionDao(), db.dailyNoteDao(), session)
+                    val endMs = if (tm.endEpochMs > 0L) tm.endEpochMs else now
+                    val startMs = (endMs - durationSec * 1000L).coerceAtLeast(1L)
+                    val slices = SessionTimeSplitter.splitSessionAcrossMidnights(
+                        baseSession = session,
+                        startEpochMs = startMs,
+                        endEpochMs = endMs
+                    )
+                    slices.forEach { slice ->
+                        db.studySessionDao().insertSession(slice)
+                        StudyRepository.appendSessionToAgenda(db.studySessionDao(), db.dailyNoteDao(), slice)
+                    }
                     ExamWidgetUpdater.updateAllWidgets(context)
                 } catch (e: Exception) {
                     AppActionLogger.logError(context, "TIMER", "save_fail:${e.javaClass.simpleName}")
@@ -855,8 +864,17 @@ object ActiveTimerManager {
                                 emergencyCount = savedEmerg,
                                 examStage = pm.examStage
                             )
-                            db.studySessionDao().insertSession(session)
-                            StudyRepository.appendSessionToAgenda(db.studySessionDao(), db.dailyNoteDao(), session)
+                            val endMs = now
+                            val startMs = (endMs - savedWorkSec * 1000L).coerceAtLeast(1L)
+                            val slices = SessionTimeSplitter.splitSessionAcrossMidnights(
+                                baseSession = session,
+                                startEpochMs = startMs,
+                                endEpochMs = endMs
+                            )
+                            slices.forEach { slice ->
+                                db.studySessionDao().insertSession(slice)
+                                StudyRepository.appendSessionToAgenda(db.studySessionDao(), db.dailyNoteDao(), slice)
+                            }
                             ExamWidgetUpdater.updateAllWidgets(context)
                         } catch (e: Exception) {
                             AppActionLogger.logError(context, "POMODORO", "bg_save_fail:${e.javaClass.simpleName}")

@@ -53,7 +53,7 @@ object StudyPdfReportHelper {
     private const val MARGIN = 36f
     private const val CONTENT_WIDTH = PAGE_WIDTH - (MARGIN * 2)
 
-    private val PINK = Color.parseColor("#FF2D75")
+    private val PINK = Color.parseColor("#E82555")
     private val PINK_TINT = Color.parseColor("#FFF0F5")
     private val BORDER_PINK = Color.parseColor("#F5C4D6")
     private val DARK_TEXT = Color.parseColor("#1D1519")
@@ -339,7 +339,8 @@ object StudyPdfReportHelper {
                 ensureSpace(16f)
                 val netStr = String.format(Locale.US, "%.2f", b.computeNet())
                 val subj = TranslationHelper.localizeSubject(b.subject, data.lang, data.userTrack)
-                val line = "$dateStr • [${b.trialType}] $subj: ${b.correctCount}D ${b.wrongCount}Y / ${b.totalQuestions}S -> $netStr Net"
+                val trialLabel = TranslationHelper.localizeTrialType(b.trialType, data.lang)
+                val line = "$dateStr • [$trialLabel] $subj: ${b.correctCount}D ${b.wrongCount}Y / ${b.totalQuestions}S -> $netStr Net"
                 canvas.drawText(line, MARGIN + 4f, y + 11f, bodyPaint)
                 y += 16f
             }

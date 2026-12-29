@@ -60,7 +60,8 @@ data class DashboardStats(
     val practiceBySubject: List<SubjectPracticeStat> = emptyList(),
     val practiceBySubjectAndStage: List<SubjectPracticeStat> = emptyList(),
     val timeBySubjectAndStage: List<SubjectTimeStat> = emptyList(),
-    val stageStats: List<StageStat> = emptyList()
+    val stageStats: List<StageStat> = emptyList(),
+    val dailyMinutesSeries: List<Pair<String, Int>> = emptyList()
 )
 
 object StudyStatsCalculator {
@@ -381,6 +382,18 @@ object StudyStatsCalculator {
             )
         }.filter { it.totalMinutes > 0 || it.testsSolved > 0 || it.topicsReviewed > 0 || it.denemesSolved > 0 }
 
+        val seriesCal = Calendar.getInstance()
+        seriesCal.timeInMillis = nowMillis
+        val seriesFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val last7Days = (6 downTo 0).map { offset ->
+            seriesCal.timeInMillis = nowMillis
+            seriesCal.add(Calendar.DAY_OF_YEAR, -offset)
+            val key = seriesFmt.format(seriesCal.time)
+            val sMins = (((sessionSecondsByDate[key] ?: 0L) + 30L) / 60L).toInt()
+            val aMins = agendaMinutesByDate[key] ?: 0
+            key to maxOf(sMins, aMins)
+        }
+
         return DashboardStats(
             averageDailyMinutes = avgMinutes,
             todayTotalMinutes = todayMinutes,
@@ -396,7 +409,8 @@ object StudyStatsCalculator {
             practiceBySubject = subjectStats,
             practiceBySubjectAndStage = subjectStageStats,
             timeBySubjectAndStage = timeStageStats,
-            stageStats = stageStats
+            stageStats = stageStats,
+            dailyMinutesSeries = last7Days
         )
     }
 }

@@ -581,7 +581,7 @@ fun ParentDashboardScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "$dateStr • ${b.trialType.ifBlank { b.examStage }} • ${TranslationHelper.localizeSubject(b.subject, lang, snap.userTrack)}",
+                                                text = "$dateStr • ${TranslationHelper.localizeTrialType(b.trialType.ifBlank { b.examStage }, lang)} • ${TranslationHelper.localizeSubject(b.subject, lang, snap.userTrack)}",
                                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                             )
                                             Text(

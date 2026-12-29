@@ -73,3 +73,4 @@ class AppUnitTest {
         assertEquals("Mixed", TranslationHelper.localizeSubject("Karma", "EN"))
     }
 }
+

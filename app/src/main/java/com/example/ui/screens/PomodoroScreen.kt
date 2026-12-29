@@ -94,7 +94,10 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun PomodoroScreen(viewModel: StudyViewModel) {
+fun PomodoroScreen(
+    viewModel: StudyViewModel,
+    bottomBarClearance: Dp = 0.dp
+) {
     val lang by viewModel.userLanguage.collectAsState()
     val selectedSubject by viewModel.selectedSubject.collectAsState()
     val pomoExamStage by viewModel.pomoExamStage.collectAsState()
@@ -146,66 +149,84 @@ fun PomodoroScreen(viewModel: StudyViewModel) {
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        val isCompactHeight = maxHeight < 440.dp
+        val isCompactHeight = maxHeight < 460.dp
         val ringSize = if (isCompactHeight) 156.dp else 210.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 8.dp else 12.dp)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (isCompactHeight) 8.dp else 12.dp,
+                    bottom = (if (isCompactHeight) 8.dp else 12.dp) + bottomBarClearance
+                )
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.Top
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (canFocusLock) {
-                    Row(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(modifier = Modifier.size(48.dp))
+                    Text(
+                        text = TranslationHelper.getTranslation("tab_pomodoro", lang),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .testTag("pomo_header_title")
+                    )
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (isFocusLocked) {
-                            Text(
-                                text = TranslationHelper.getTranslation("focus_lock_armed", lang),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
+                        if (canFocusLock) {
+                            IconButton(
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    viewModel.toggleFocusLock(FocusModeTarget.POMODORO)
+                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
-                                    .testTag("pomo_focus_lock_armed")
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-
-                        IconButton(
-                            onClick = {
-                                performAppHaptic(view, AppHapticTone.KEY_TAP)
-                                viewModel.toggleFocusLock(FocusModeTarget.POMODORO)
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isFocusLocked) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isFocusLocked) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                    .testTag("pomo_focus_lock_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (isFocusLocked) Icons.Filled.Lock else Icons.Outlined.LockOpen,
+                                    contentDescription = TranslationHelper.getTranslation("focus_lock_enable", lang),
+                                    tint = if (isFocusLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                .testTag("pomo_focus_lock_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (isFocusLocked) Icons.Filled.Lock else Icons.Outlined.LockOpen,
-                                contentDescription = TranslationHelper.getTranslation("focus_lock_enable", lang),
-                                tint = if (isFocusLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            }
                         }
                     }
+                }
+                if (canFocusLock && isFocusLocked) {
+                    Text(
+                        text = TranslationHelper.getTranslation("focus_lock_armed", lang),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp)
+                            .testTag("pomo_focus_lock_armed")
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
                 if (pomodoroState == PomodoroState.IDLE) {
                     if (examTarget == "YKS") {

@@ -18,7 +18,10 @@
 
 package com.example
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,6 +47,12 @@ class MainActivity : ComponentActivity() {
     private var openAgendaOnLaunch by mutableStateOf(false)
     private var openStopwatchTrigger by mutableIntStateOf(0)
     private var openStopwatchOnLaunch by mutableStateOf(false)
+    private var timeChangeReceiverRegistered = false
+    private val dateTimeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            studyViewModel.refreshDayBoundary()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,16 +77,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
+            val themePalette by studyViewModel.themePalette.collectAsStateWithLifecycle()
             val themeMode by studyViewModel.themeMode.collectAsStateWithLifecycle()
             val accentColorHex by studyViewModel.accentColorHex.collectAsStateWithLifecycle()
-            val isPitchBlackDarkEnabled by studyViewModel.isPitchBlackDarkEnabled.collectAsStateWithLifecycle()
             val isBatterySaverEnabled by studyViewModel.isBatterySaverEnabled.collectAsStateWithLifecycle()
             val userTrack by studyViewModel.userTrack.collectAsStateWithLifecycle()
 
             YKSOdakTheme(
+                themePalette = themePalette,
                 themeMode = themeMode,
                 accentColorHex = accentColorHex,
-                pitchBlackDark = isPitchBlackDarkEnabled,
                 animationsEnabled = !isBatterySaverEnabled,
                 userTrack = userTrack
             ) {
@@ -116,10 +125,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!timeChangeReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            registerReceiver(dateTimeChangeReceiver, filter)
+            timeChangeReceiverRegistered = true
+        }
         studyViewModel.syncSystemLanguage()
         studyViewModel.refreshBatterySaverState()
+        studyViewModel.refreshDayBoundary()
         studyViewModel.refreshExamCountdowns()
         ActiveTimerManager.checkAndHandleExpirations(this)
         ExamWidgetUpdater.updateAllWidgets(this)
+        studyViewModel.setAppForeground(true)
+    }
+
+    override fun onPause() {
+        studyViewModel.setAppForeground(false)
+        if (timeChangeReceiverRegistered) {
+            runCatching { unregisterReceiver(dateTimeChangeReceiver) }
+            timeChangeReceiverRegistered = false
+        }
+        super.onPause()
     }
 }

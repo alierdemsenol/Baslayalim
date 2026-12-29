@@ -47,12 +47,11 @@ object BackupHelper {
         val prefs = UserPreferences(context)
         val root = JSONObject()
 
-        root.put("version", 9)
+        root.put("version", 10)
         root.put("userName", prefs.userName)
         root.put("userTrack", prefs.userTrack)
         root.put("examTarget", prefs.examTarget)
         root.put("isAmoledModeEnabled", prefs.isAmoledModeEnabled)
-        root.put("isPitchBlackDarkEnabled", prefs.isPitchBlackDarkEnabled)
         root.put("isOnboarded", prefs.isOnboarded)
         root.put("customTytExamDate", prefs.customTytExamDate)
         root.put("customAytExamDate", prefs.customAytExamDate)
@@ -61,6 +60,7 @@ object BackupHelper {
         root.put("customKpssExamDate", prefs.customKpssExamDate)
         root.put("firstUsageTime", prefs.firstUsageTimestamp)
         root.put("appThemeMode", prefs.appThemeMode)
+        root.put("appThemePalette", prefs.appThemePalette)
         root.put("appAccentColorHex", prefs.appAccentColorHex)
         root.put("syncKey", prefs.syncKey)
         root.put("ydtLanguage", prefs.ydtLanguage)
@@ -68,6 +68,12 @@ object BackupHelper {
         if (includeBooks) {
             root.put("savedBooksJson", prefs.savedBooksJson)
         }
+        val tutorialKeys = com.example.data.model.WeeklyPlanHelper.decodeTutorialSet(prefs.completedTutorialsJson)
+        val tutorialsArr = JSONArray()
+        tutorialKeys.sorted().forEach { tutorialsArr.put(it) }
+        root.put("completedTutorials", tutorialsArr)
+        root.put("todoTasksJson", prefs.todoTasksJson)
+        root.put("weeklyPlansJson", prefs.weeklyPlansJson)
         root.put("deviceBrand", LocalSyncHelper.getDeviceBrandOnly())
         root.put("deviceModel", LocalSyncHelper.getDeviceModelOnly())
 
@@ -187,9 +193,6 @@ object BackupHelper {
             if (root.has("isAmoledModeEnabled") && incomingWinsConflicts) {
                 prefs.isAmoledModeEnabled = root.optBoolean("isAmoledModeEnabled", false)
             }
-            if (root.has("isPitchBlackDarkEnabled") && incomingWinsConflicts) {
-                prefs.isPitchBlackDarkEnabled = root.optBoolean("isPitchBlackDarkEnabled", false)
-            }
             if (root.has("customTytExamDate")) {
                 val tyt = root.optLong("customTytExamDate", 0L)
                 if (tyt > 0L && (incomingWinsConflicts || prefs.customTytExamDate == UserPreferences.defaultTytExamMillis())) {
@@ -233,8 +236,12 @@ object BackupHelper {
                     prefs.appThemeMode = theme
                 }
             }
+            if (root.has("appThemePalette") && incomingWinsConflicts) {
+                val palette = root.optString("appThemePalette", UserPreferences.PALETTE_MATERIAL)
+                prefs.appThemePalette = UserPreferences.normalizePalette(palette)
+            }
             if (root.has("appAccentColorHex") && incomingWinsConflicts) {
-                val hex = root.optString("appAccentColorHex", "#FF2D75")
+                val hex = root.optString("appAccentColorHex", UserPreferences.UNIFIED_MATERIAL_HEX)
                 if (hex.startsWith("#") && (hex.length == 7 || hex.length == 9)) {
                     prefs.appAccentColorHex = hex
                 }
@@ -263,6 +270,30 @@ object BackupHelper {
                     mergedBooks = com.example.data.model.SavedBookHelper.mergeBookEntry(mergedBooks, b)
                 }
                 prefs.savedBooksJson = com.example.data.model.SavedBookHelper.encodeList(mergedBooks)
+            }
+            if (root.has("completedTutorials")) {
+                val incTutorialsArr = root.optJSONArray("completedTutorials")
+                val localTutorials = com.example.data.model.WeeklyPlanHelper.decodeTutorialSet(prefs.completedTutorialsJson)
+                val mergedTutorials = localTutorials.toMutableSet()
+                if (incTutorialsArr != null) {
+                    for (i in 0 until incTutorialsArr.length()) {
+                        val key = incTutorialsArr.optString(i, "").trim()
+                        if (key.isNotEmpty()) mergedTutorials.add(key)
+                    }
+                }
+                prefs.completedTutorialsJson = com.example.data.model.WeeklyPlanHelper.encodeTutorialSet(mergedTutorials)
+            }
+            if (root.has("todoTasksJson")) {
+                val incTodos = com.example.data.model.TodoTaskHelper.decodeList(root.optString("todoTasksJson", "[]"))
+                val localTodos = com.example.data.model.TodoTaskHelper.decodeList(prefs.todoTasksJson)
+                val mergedTodos = com.example.data.model.TodoTaskHelper.mergeLists(localTodos, incTodos)
+                prefs.todoTasksJson = com.example.data.model.TodoTaskHelper.encodeList(mergedTodos)
+            }
+            if (root.has("weeklyPlansJson")) {
+                val incPlans = com.example.data.model.WeeklyPlanHelper.decodeList(root.optString("weeklyPlansJson", "[]"))
+                val localPlans = com.example.data.model.WeeklyPlanHelper.decodeList(prefs.weeklyPlansJson)
+                val mergedPlans = com.example.data.model.WeeklyPlanHelper.mergeLists(localPlans, incPlans)
+                prefs.weeklyPlansJson = com.example.data.model.WeeklyPlanHelper.encodeList(mergedPlans)
             }
             prefs.isOnboarded = true
 

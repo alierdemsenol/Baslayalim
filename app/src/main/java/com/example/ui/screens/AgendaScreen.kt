@@ -100,6 +100,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -123,6 +124,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AgendaSubjectBullet
 import com.example.data.model.DailyNote
 import com.example.ui.components.ExpandableSubjectChipsRow
+import com.example.ui.components.RepeatingValueStepper
+import com.example.ui.components.StudyRecordCard
+import com.example.ui.components.StudyRecordHeaderRow
 import com.example.ui.components.isMathFamilySubject
 import com.example.ui.components.isTurkishFamilySubject
 import com.example.ui.viewmodel.StudyViewModel
@@ -161,6 +165,11 @@ fun AgendaScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
+    DisposableEffect(viewModel) {
+        viewModel.setAgendaEditing(true)
+        onDispose { viewModel.setAgendaEditing(false) }
+    }
+
     LaunchedEffect(toastEvent) {
         toastEvent?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -174,7 +183,15 @@ fun AgendaScreen(
         SimpleDateFormat("dd MMM yyyy, EEEE", loc)
     }
 
-    var selectedDateStr by remember { mutableStateOf(dateKeyFormat.format(Date())) }
+    val currentDayKey by viewModel.currentDayKey.collectAsState()
+    var lastObservedTodayKey by remember { mutableStateOf(currentDayKey) }
+    var selectedDateStr by remember { mutableStateOf(currentDayKey) }
+    LaunchedEffect(currentDayKey) {
+        if (selectedDateStr == lastObservedTodayKey && currentDayKey != lastObservedTodayKey) {
+            selectedDateStr = currentDayKey
+        }
+        lastObservedTodayKey = currentDayKey
+    }
     val currentNoteForDate = remember(allNotes, selectedDateStr) {
         allNotes.firstOrNull { it.dateStr == selectedDateStr }
     }
@@ -680,85 +697,109 @@ fun AgendaScreen(
                         ) {
                             Column {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                val parsedTestCount = (testCountInput.toIntOrNull() ?: 1).coerceIn(1, 999)
+                                val parsedQuestionCount = (questionCountInput.toIntOrNull() ?: 0).coerceIn(0, 9999)
+                                StudyRecordCard(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                    contentPadding = 12.dp
                                 ) {
-                                    Text(
-                                        text = TranslationHelper.getTranslation("agenda_test_count_label", lang),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = TranslationHelper.getTranslation("agenda_test_count_label", lang),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        )
+                                        RepeatingValueStepper(
+                                            value = parsedTestCount,
+                                            onValueChange = { next -> testCountInput = next.toString() },
+                                            minValue = 1,
+                                            maxValue = 999,
+                                            minusTestTag = "agenda_test_minus_btn",
+                                            plusTestTag = "agenda_test_plus_btn",
+                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = testCountInput,
+                                                onValueChange = { raw ->
+                                                    testCountInput = raw.filter { it.isDigit() }.take(3)
+                                                },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                textStyle = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    textAlign = TextAlign.Center,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                modifier = Modifier
+                                                    .width(64.dp)
+                                                    .testTag("agenda_test_count_input"),
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                        }
+                                    }
 
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        IconButton(
-                                            onClick = {
-                                                val cur = (testCountInput.toIntOrNull() ?: 1).coerceAtLeast(1)
-                                                if (cur > 1) testCountInput = (cur - 1).toString()
-                                            },
+                                        Text(
+                                            text = TranslationHelper.getTranslation("sw_question_count_optional", lang),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surface)
-                                                .testTag("agenda_test_minus_btn")
-                                        ) {
-                                            Icon(Icons.Filled.Remove, contentDescription = "-", tint = MaterialTheme.colorScheme.primary)
-                                        }
-
-                                        OutlinedTextField(
-                                            value = testCountInput,
-                                            onValueChange = { raw ->
-                                                testCountInput = raw.filter { it.isDigit() }.take(3)
-                                            },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            textStyle = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.Center
-                                            ),
-                                            modifier = Modifier
-                                                .width(68.dp)
-                                                .testTag("agenda_test_count_input"),
-                                            shape = RoundedCornerShape(12.dp)
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
-
-                                        IconButton(
-                                            onClick = {
-                                                val cur = (testCountInput.toIntOrNull() ?: 0).coerceAtLeast(0)
-                                                testCountInput = (cur + 1).coerceAtMost(999).toString()
+                                        RepeatingValueStepper(
+                                            value = parsedQuestionCount,
+                                            onValueChange = { next ->
+                                                questionCountInput = if (next <= 0) "" else next.toString()
                                             },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surface)
-                                                .testTag("agenda_test_plus_btn")
+                                            minValue = 0,
+                                            maxValue = 9999,
+                                            minusTestTag = "agenda_question_minus_btn",
+                                            plusTestTag = "agenda_question_plus_btn",
+                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                         ) {
-                                            Icon(Icons.Filled.Add, contentDescription = "+", tint = MaterialTheme.colorScheme.primary)
+                                            OutlinedTextField(
+                                                value = questionCountInput,
+                                                onValueChange = { raw ->
+                                                    questionCountInput = raw.filter { it.isDigit() }.take(4)
+                                                },
+                                                placeholder = {
+                                                    Text(
+                                                        text = "0",
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            textAlign = TextAlign.Center
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                textStyle = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    textAlign = TextAlign.Center,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                modifier = Modifier
+                                                    .width(68.dp)
+                                                    .testTag("agenda_question_count_input"),
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
                                         }
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = questionCountInput,
-                                    onValueChange = { raw -> questionCountInput = raw.filter { it.isDigit() }.take(4) },
-                                    label = { Text(TranslationHelper.getTranslation("sw_question_count_optional", lang)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("agenda_question_count_input"),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
 
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1680,7 +1721,8 @@ fun AgendaScreen(
                                                     val c = b.correctCount
                                                     val w = b.wrongCount
                                                     val net = String.format(Locale.US, "%.2f", b.computeNet())
-                                                    " (${b.trialType}: ${q}S / ${c}D ${w}Y • $net Net)"
+                                                    val trialLabel = TranslationHelper.localizeTrialType(b.trialType, lang)
+                                                    " ($trialLabel: ${q}S / ${c}D ${w}Y • $net Net)"
                                                 }
                                                 AgendaSubjectBullet.STUDY_TYPE_REVIEW ->
                                                     " (${TranslationHelper.getTranslation("agenda_type_review", lang)})"
@@ -1994,8 +2036,9 @@ private fun AgendaBulletRow(
                 )
                 if (isDeneme && item.totalQuestions > 0) {
                     val netStr = String.format(Locale.US, "%.2f", item.computeNet())
+                    val trialLabel = TranslationHelper.localizeTrialType(item.trialType, lang)
                     Text(
-                        text = "${item.trialType} • ${item.totalQuestions} Soru • ${item.correctCount}D / ${item.wrongCount}Y / ${item.blankCount}B • $netStr Net",
+                        text = "$trialLabel • ${item.totalQuestions} Soru • ${item.correctCount}D / ${item.wrongCount}Y / ${item.blankCount}B • $netStr Net",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.tertiary
                     )

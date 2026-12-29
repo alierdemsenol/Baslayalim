@@ -41,6 +41,7 @@ class UserPreferences(context: Context) {
         private const val KEY_KPSS_EXAM_DATE = "key_kpss_exam_date"
         private const val KEY_MSU_EXAM_DATE = "key_msu_exam_date"
         private const val KEY_THEME_MODE = "key_theme_mode" // "SYSTEM", "LIGHT", "DARK"
+        private const val KEY_THEME_PALETTE = "key_theme_palette" // "MATERIAL", "SUBYE", "GOKCE", "AYDER", "BOZKIR"
         private const val KEY_ACCENT_COLOR = "key_accent_color"
         private const val KEY_SYNC_KEY = "key_sync_key"
         private const val KEY_YDT_LANGUAGE = "key_ydt_language"
@@ -53,7 +54,6 @@ class UserPreferences(context: Context) {
         private const val KEY_PARENT_SYNCED_PAYLOAD = "key_parent_synced_payload"
         private const val KEY_PARENT_LAST_SYNC_AT = "key_parent_last_sync_at"
         private const val KEY_DEVICE_UNIQUE_CODE = "key_device_unique_code"
-        private const val KEY_PITCH_BLACK_DARK = "key_pitch_black_dark"
         private const val KEY_SELECTED_EXAM_INDEX = "key_selected_exam_index"
         private const val KEY_SELECTED_EXAM_TITLE = "key_selected_exam_title"
         private const val KEY_SELECTED_TIMER_HUB_TAB = "key_selected_timer_hub_tab"
@@ -71,10 +71,43 @@ class UserPreferences(context: Context) {
         private const val KEY_AGENDA_NOTIF_HOUR = "key_agenda_notif_hour"
         private const val KEY_AGENDA_NOTIF_MINUTE = "key_agenda_notif_minute"
         private const val KEY_INCLUDE_BOOKS_IN_SYNC = "key_include_books_in_sync"
+        private const val KEY_COMPLETED_TUTORIALS = "key_completed_tutorials"
+        private const val KEY_TODO_TASKS = "key_todo_tasks"
+        private const val KEY_WEEKLY_PLANS = "key_weekly_plans"
 
         const val ROLE_STUDENT = "STUDENT"
         const val ROLE_PARENT = "PARENT"
-        const val UNIFIED_PINK_HEX = "#FF2D75"
+        const val PALETTE_MATERIAL = "MATERIAL"
+        const val PALETTE_SUBYE = "SUBYE"
+        const val PALETTE_GOKCE = "GOKCE"
+        const val PALETTE_AYDER = "AYDER"
+        const val PALETTE_BOZKIR = "BOZKIR"
+        const val UNIFIED_MATERIAL_HEX = "#E82555"
+        const val UNIFIED_PINK_HEX = "#E82555"
+
+        val ALL_PALETTES = listOf(
+            PALETTE_MATERIAL,
+            PALETTE_SUBYE,
+            PALETTE_GOKCE,
+            PALETTE_AYDER,
+            PALETTE_BOZKIR
+        )
+
+        fun accentHexForPalette(palette: String): String = when (palette) {
+            PALETTE_SUBYE -> "#7D5A44"
+            PALETTE_GOKCE -> "#2E7BB8"
+            PALETTE_AYDER -> "#3B7A57"
+            PALETTE_BOZKIR -> "#D97226"
+            else -> UNIFIED_MATERIAL_HEX
+        }
+
+        fun normalizePalette(raw: String?): String = when (raw?.uppercase(Locale.ROOT)) {
+            PALETTE_SUBYE -> PALETTE_SUBYE
+            PALETTE_GOKCE -> PALETTE_GOKCE
+            PALETTE_AYDER -> PALETTE_AYDER
+            PALETTE_BOZKIR -> PALETTE_BOZKIR
+            else -> PALETTE_MATERIAL
+        }
 
         fun generate5DigitDeviceCode(): String = (10000..99999).random().toString()
 
@@ -207,6 +240,24 @@ class UserPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_INCLUDE_BOOKS_IN_SYNC, value).commit()
         }
 
+    var completedTutorialsJson: String
+        get() = prefs.getString(KEY_COMPLETED_TUTORIALS, "[]") ?: "[]"
+        set(value) {
+            prefs.edit().putString(KEY_COMPLETED_TUTORIALS, value).commit()
+        }
+
+    var todoTasksJson: String
+        get() = prefs.getString(KEY_TODO_TASKS, "[]") ?: "[]"
+        set(value) {
+            prefs.edit().putString(KEY_TODO_TASKS, value).commit()
+        }
+
+    var weeklyPlansJson: String
+        get() = prefs.getString(KEY_WEEKLY_PLANS, "[]") ?: "[]"
+        set(value) {
+            prefs.edit().putString(KEY_WEEKLY_PLANS, value).commit()
+        }
+
     var parentSyncedPayloadJson: String
         get() = prefs.getString(KEY_PARENT_SYNCED_PAYLOAD, "") ?: ""
         set(value) {
@@ -225,10 +276,20 @@ class UserPreferences(context: Context) {
             prefs.edit().putString(KEY_THEME_MODE, value).commit()
         }
 
+    var appThemePalette: String
+        get() = normalizePalette(prefs.getString(KEY_THEME_PALETTE, PALETTE_MATERIAL))
+        set(value) {
+            val clean = normalizePalette(value)
+            prefs.edit()
+                .putString(KEY_THEME_PALETTE, clean)
+                .putString(KEY_ACCENT_COLOR, accentHexForPalette(clean))
+                .commit()
+        }
+
     var appAccentColorHex: String
-        get() = UNIFIED_PINK_HEX
+        get() = accentHexForPalette(appThemePalette)
         set(_) {
-            prefs.edit().putString(KEY_ACCENT_COLOR, UNIFIED_PINK_HEX).commit()
+            prefs.edit().putString(KEY_ACCENT_COLOR, accentHexForPalette(appThemePalette)).commit()
         }
 
     var syncKey: String
@@ -294,12 +355,6 @@ class UserPreferences(context: Context) {
             }
         }
 
-    var isPitchBlackDarkEnabled: Boolean
-        get() = prefs.getBoolean(KEY_PITCH_BLACK_DARK, false)
-        set(value) {
-            prefs.edit().putBoolean(KEY_PITCH_BLACK_DARK, value).commit()
-        }
-
     var selectedDashboardExamIndex: Int
         get() = prefs.getInt(KEY_SELECTED_EXAM_INDEX, 0).coerceAtLeast(0)
         set(value) {
@@ -319,9 +374,9 @@ class UserPreferences(context: Context) {
         }
 
     var selectedMainTab: Int
-        get() = prefs.getInt(KEY_SELECTED_MAIN_TAB, 0).coerceIn(0, 2)
+        get() = prefs.getInt(KEY_SELECTED_MAIN_TAB, 0).coerceIn(0, 4)
         set(value) {
-            prefs.edit().putInt(KEY_SELECTED_MAIN_TAB, value.coerceIn(0, 2)).commit()
+            prefs.edit().putInt(KEY_SELECTED_MAIN_TAB, value.coerceIn(0, 4)).commit()
         }
 
     var lastReportedWeekKey: String

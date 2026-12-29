@@ -26,6 +26,7 @@ import com.example.data.model.CustomTimer
 import com.example.data.model.DailyNote
 import com.example.data.model.StudySession
 import com.example.data.preferences.UserPreferences
+import com.example.util.SessionTimeSplitter
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -273,11 +274,9 @@ class StudyRepository(
             else -> "${targetNote.noteText}\n${sourceNote.noteText}"
         }
 
-        val mergedMood = when {
-            !targetNote?.mood.isNullOrBlank() -> targetNote!!.mood
-            !sourceNote?.mood.isNullOrBlank() -> sourceNote!!.mood
-            else -> ""
-        }
+        val mergedMood = listOfNotNull(targetNote?.mood, sourceNote?.mood)
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
 
         val targetTrackedSec = sessionDao.getTotalStudySecondsForDateOnce(targetDateStr) ?: 0L
         val targetTrackedMin = if (targetTrackedSec > 0L) {
@@ -307,6 +306,26 @@ class StudyRepository(
         return id
     }
 
+    suspend fun insertSessionAcrossDays(
+        session: StudySession,
+        startEpochMs: Long,
+        endEpochMs: Long,
+        sourceBook: String = ""
+    ): Long {
+        val slices = SessionTimeSplitter.splitSessionAcrossMidnights(
+            baseSession = session,
+            startEpochMs = startEpochMs,
+            endEpochMs = endEpochMs
+        )
+        if (slices.isEmpty()) return -1L
+        var lastId = -1L
+        slices.forEach { slice ->
+            lastId = sessionDao.insertSession(slice)
+            appendSessionToAgenda(sessionDao, noteDao, slice, sourceBook)
+        }
+        return lastId
+    }
+
     suspend fun deleteSession(session: StudySession) {
         sessionDao.deleteSession(session)
     }
@@ -317,6 +336,39 @@ class StudyRepository(
 
     suspend fun deleteCustomTimer(timer: CustomTimer) {
         timerDao.deleteTimer(timer)
+    }
+
+    suspend fun mergeBookReferencesInNotes(
+        sourceTitlesLower: Set<String>,
+        targetTitle: String
+    ): Int {
+        val cleanTarget = targetTitle.trim()
+        if (sourceTitlesLower.isEmpty() || cleanTarget.isEmpty()) return 0
+        val tr = Locale.forLanguageTag("tr")
+        val allNotes = noteDao.getAllNotesOnce()
+        var rewrittenCount = 0
+        allNotes.forEach { note ->
+            val bullets = note.getSubjectBullets()
+            var changed = false
+            val updatedBullets = bullets.map { b ->
+                val src = b.sourceBook.trim()
+                if (src.isNotEmpty() && sourceTitlesLower.contains(src.lowercase(tr)) && src != cleanTarget) {
+                    changed = true
+                    rewrittenCount++
+                    b.copy(sourceBook = cleanTarget)
+                } else {
+                    b
+                }
+            }
+            if (changed) {
+                noteDao.insertOrUpdateNote(
+                    note.copy(
+                        subjectBulletsJson = DailyNote.encodeBullets(updatedBullets)
+                    )
+                )
+            }
+        }
+        return rewrittenCount
     }
 
     suspend fun clearAll() {
