@@ -235,7 +235,7 @@ fun YKSAppShell(
 
     val initialTab = remember { if (initialOpenStopwatch) 4 else savedMainTab.coerceIn(0, 4) }
     var selectedTabItem by remember { mutableIntStateOf(initialTab) }
-    var isBottomBarCollapsed by remember { mutableStateOf(initialTab != 0) }
+    var isBottomBarCollapsed by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var isAgendaOpen by remember { mutableStateOf(false) }
     var isTodoOpen by remember { mutableStateOf(false) }
@@ -313,7 +313,7 @@ fun YKSAppShell(
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage in bottomTabs.indices) {
             selectedTabItem = pagerState.currentPage
-            isBottomBarCollapsed = pagerState.currentPage != 0
+            isBottomBarCollapsed = false
             viewModel.selectMainTab(pagerState.currentPage)
         }
     }
@@ -529,7 +529,7 @@ fun YKSAppShell(
                                 onSelectTab = { index ->
                                     val tab = bottomTabs[index]
                                     selectedTabItem = index
-                                    isBottomBarCollapsed = index != 0
+                                    isBottomBarCollapsed = false
                                     AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
                                     coroutineScope.launch {
                                         pagerState.scrollToPage(index)
@@ -769,7 +769,7 @@ fun YKSAppShell(
                                     onSelectTab = { index ->
                                         val tab = bottomTabs[index]
                                         selectedTabItem = index
-                                        isBottomBarCollapsed = index != 0
+                                        isBottomBarCollapsed = false
                                         AppActionLogger.logAction(context, "NAV", "tab=${tab.route}")
                                         coroutineScope.launch {
                                             pagerState.scrollToPage(index)

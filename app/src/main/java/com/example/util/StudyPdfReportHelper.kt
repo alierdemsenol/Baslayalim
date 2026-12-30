@@ -27,6 +27,7 @@ import android.graphics.pdf.PdfDocument
 import com.example.data.model.AgendaSubjectBullet
 import com.example.data.model.DailyNote
 import com.example.data.model.DashboardStats
+import com.example.data.model.PeriodComparisonSummary
 import com.example.data.model.StudySession
 import java.io.File
 import java.io.FileOutputStream
@@ -43,7 +44,8 @@ data class StudyPdfReportData(
     val stats: DashboardStats,
     val sessions: List<StudySession>,
     val notes: List<DailyNote>,
-    val periodTitle: String? = null
+    val periodTitle: String? = null,
+    val comparison: PeriodComparisonSummary? = null
 )
 
 object StudyPdfReportHelper {
@@ -176,12 +178,12 @@ object StudyPdfReportHelper {
         canvas.drawText(profileLine, MARGIN, y + 10f, subtitlePaint)
         y += 24f
 
-        // KPI Summary Cards (2 rows x 3 columns)
+        // KPI Summary Cards (2 rows x 3 columns) + Total Questions row
         val totalPomos = data.sessions.filter { it.sessionType == "POMODORO" }.sumOf { it.blocksCompleted }
         val kpis = listOf(
             (if (isTr) "Toplam Süre" else "Total Time") to formatMinutes(data.stats.totalAllTimeMinutes),
             (if (isTr) "Günlük Ortalama" else "Daily Average") to formatMinutes(data.stats.averageDailyMinutes),
-            (if (isTr) "Aktif Gün" else "Active Days") to "${data.stats.activeDaysCount}",
+            (if (isTr) "Toplam Soru" else "Total Questions") to "${data.stats.totalQuestionsSolved}",
             (if (isTr) "Çözülen Test" else "Tests Solved") to "${data.stats.totalTestsSolved}",
             (if (isTr) "Konu Tekrarı" else "Topics Reviewed") to "${data.stats.totalTopicsReviewed}",
             (if (isTr) "Deneme / Pomodoro" else "Mocks / Pomodoros") to "${data.stats.totalDenemesSolved} / $totalPomos"
@@ -202,7 +204,47 @@ object StudyPdfReportHelper {
             }
             y += boxH + 8f
         }
-        y += 10f
+        y += 8f
+
+        // Comparison & Progress Summary
+        data.comparison?.let { cmp ->
+            val linesToDraw = mutableListOf<String>()
+            if (cmp.periodKey != "ALL") {
+                val refLabel = TranslationHelper.getTranslation(cmp.primaryLabelKey, data.lang)
+                val diffMin = cmp.currentMinutes - cmp.referenceMinutes
+                val diffTest = cmp.currentTests - cmp.referenceTests
+                val diffQ = cmp.currentQuestions - cmp.referenceQuestions
+                val minSign = if (diffMin >= 0) "+$diffMin" else "$diffMin"
+                val testSign = if (diffTest >= 0) "+$diffTest" else "$diffTest"
+                val qSign = if (diffQ >= 0) "+$diffQ" else "$diffQ"
+                linesToDraw += "$refLabel: ${formatMinutes(cmp.currentMinutes)} ($minSign dk) • ${cmp.currentTests} Test ($testSign) • ${cmp.currentQuestions} ${if (isTr) "Soru" else "Q"} ($qSign)"
+            }
+            if (cmp.periodKey == "TODAY" && (cmp.weeklyDailyAvgMinutes > 0 || cmp.weeklyDailyAvgTests > 0 || cmp.weeklyDailyAvgQuestions > 0)) {
+                linesToDraw += "${TranslationHelper.getTranslation("stats_cmp_vs_week_avg", data.lang)}: ${formatMinutes(cmp.weeklyDailyAvgMinutes)} • ${cmp.weeklyDailyAvgTests} Test • ${cmp.weeklyDailyAvgQuestions} ${if (isTr) "Soru" else "Q"}"
+            }
+            if (cmp.bestDayMinutes > 0 && cmp.bestDayDateStr.isNotBlank()) {
+                linesToDraw += "${TranslationHelper.getTranslation("stats_cmp_best_day", data.lang)}: ${formatMinutes(cmp.bestDayMinutes)} • ${cmp.bestDayTests} Test • ${cmp.bestDayQuestions} ${if (isTr) "Soru" else "Q"} (${cmp.bestDayDateStr})"
+            }
+            if (cmp.bestWeekMinutes > 0 && cmp.bestWeekLabel.isNotBlank()) {
+                linesToDraw += "${TranslationHelper.getTranslation("stats_cmp_best_week", data.lang)}: ${formatMinutes(cmp.bestWeekMinutes)} • ${cmp.bestWeekTests} Test • ${cmp.bestWeekQuestions} ${if (isTr) "Soru" else "Q"} (${cmp.bestWeekLabel})"
+            }
+            if (linesToDraw.isNotEmpty()) {
+                ensureSpace(26f + linesToDraw.size * 16f)
+                canvas.drawText(
+                    TranslationHelper.getTranslation("stats_cmp_title", data.lang),
+                    MARGIN,
+                    y + 12f,
+                    sectionPaint
+                )
+                y += 20f
+                linesToDraw.forEach { line ->
+                    ensureSpace(16f)
+                    canvas.drawText(trimToWidth(line, bodyPaint, CONTENT_WIDTH - 8f), MARGIN + 4f, y + 11f, bodyPaint)
+                    y += 16f
+                }
+                y += 8f
+            }
+        }
 
         // Peak & Top Highlights (Best Day, Longest Subject, Most Tests Subject)
         val hasHighlights = data.stats.bestDayMinutes > 0 ||
@@ -466,9 +508,17 @@ object StudyPdfReportHelper {
             "Total: ${data.stats.totalAllTimeMinutes} min | Avg: ${data.stats.averageDailyMinutes} min | Active Days: ${data.stats.activeDaysCount}"
         }
         lines += if (isTr) {
-            "Test: ${data.stats.totalTestsSolved} | Konu: ${data.stats.totalTopicsReviewed} | Deneme: ${data.stats.totalDenemesSolved} | Pomodoro: $totalPomos"
+            "Test: ${data.stats.totalTestsSolved} | Soru: ${data.stats.totalQuestionsSolved} | Konu: ${data.stats.totalTopicsReviewed} | Deneme: ${data.stats.totalDenemesSolved} | Pomodoro: $totalPomos"
         } else {
-            "Tests: ${data.stats.totalTestsSolved} | Topics: ${data.stats.totalTopicsReviewed} | Mocks: ${data.stats.totalDenemesSolved} | Pomodoros: $totalPomos"
+            "Tests: ${data.stats.totalTestsSolved} | Questions: ${data.stats.totalQuestionsSolved} | Topics: ${data.stats.totalTopicsReviewed} | Mocks: ${data.stats.totalDenemesSolved} | Pomodoros: $totalPomos"
+        }
+        data.comparison?.let { cmp ->
+            if (cmp.bestDayMinutes > 0 && cmp.bestDayDateStr.isNotBlank()) {
+                lines += "${TranslationHelper.getTranslation("stats_cmp_best_day", data.lang)}: ${cmp.bestDayMinutes}m (${cmp.bestDayDateStr})"
+            }
+            if (cmp.bestWeekMinutes > 0 && cmp.bestWeekLabel.isNotBlank()) {
+                lines += "${TranslationHelper.getTranslation("stats_cmp_best_week", data.lang)}: ${cmp.bestWeekMinutes}m (${cmp.bestWeekLabel})"
+            }
         }
         if (data.stats.bestDayMinutes > 0) {
             lines += "${TranslationHelper.getTranslation("stats_best_day", data.lang)}: ${data.stats.bestDayMinutes}m (${data.stats.bestDayDateStr})"

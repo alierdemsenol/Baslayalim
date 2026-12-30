@@ -26,6 +26,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -99,6 +100,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -1347,21 +1351,25 @@ fun HomeStudyStatsCard(
         stats.totalDenemesSolved > 0
 
     val dayLabels = remember(stats.dailyMinutesSeries, isTr) {
-        val parseFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val cal = Calendar.getInstance()
         stats.dailyMinutesSeries.map { (key, mins) ->
-            val label = runCatching {
-                cal.time = parseFmt.parse(key) ?: Date()
-                when (cal.get(Calendar.DAY_OF_WEEK)) {
-                    Calendar.MONDAY -> if (isTr) "Pt" else "M"
-                    Calendar.TUESDAY -> if (isTr) "Sa" else "T"
-                    Calendar.WEDNESDAY -> if (isTr) "Ça" else "W"
-                    Calendar.THURSDAY -> if (isTr) "Pe" else "T"
-                    Calendar.FRIDAY -> if (isTr) "Cu" else "F"
-                    Calendar.SATURDAY -> if (isTr) "Ct" else "S"
-                    else -> if (isTr) "Pz" else "S"
-                }
-            }.getOrDefault("")
+            val label = if (key.length == 10 && key[4] == '-' && key[7] == '-') {
+                val y = key.substring(0, 4).toIntOrNull()
+                val m = key.substring(5, 7).toIntOrNull()
+                val d = key.substring(8, 10).toIntOrNull()
+                if (y != null && m != null && d != null) {
+                    cal.set(y, m - 1, d)
+                    when (cal.get(Calendar.DAY_OF_WEEK)) {
+                        Calendar.MONDAY -> if (isTr) "Pt" else "M"
+                        Calendar.TUESDAY -> if (isTr) "Sa" else "T"
+                        Calendar.WEDNESDAY -> if (isTr) "Ça" else "W"
+                        Calendar.THURSDAY -> if (isTr) "Pe" else "T"
+                        Calendar.FRIDAY -> if (isTr) "Cu" else "F"
+                        Calendar.SATURDAY -> if (isTr) "Ct" else "S"
+                        else -> if (isTr) "Pz" else "S"
+                    }
+                } else ""
+            } else ""
             Triple(key, label, mins)
         }
     }
@@ -1512,10 +1520,15 @@ fun HomeStudyStatsCard(
                 )
             }
 
-            // 7-Day Activity Mini Bar Chart
+            // Lightweight single-Canvas 7-Day Activity Strip
             if (dayLabels.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(14.dp))
-                val maxDayMins = dayLabels.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
+                val maxDayMins = remember(dayLabels) {
+                    dayLabels.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
+                }
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val pastBarColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+                val emptyBarColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1544,46 +1557,57 @@ fun HomeStudyStatsCard(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Bottom
+                            .height(40.dp)
                     ) {
-                        dayLabels.forEachIndexed { idx, (_, shortLabel, mins) ->
-                            val isToday = idx == dayLabels.lastIndex
-                            val barRatio = if (mins > 0) (mins.toFloat() / maxDayMins.toFloat()).coerceIn(0.16f, 1f) else 0.08f
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.62f)
-                                        .height((40f * barRatio).dp)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                        .background(
-                                            when {
-                                                isToday && mins > 0 -> MaterialTheme.colorScheme.primary
-                                                mins > 0 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.52f)
-                                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                            }
-                                        )
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = shortLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium
-                                    ),
-                                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
+                        val count = dayLabels.size
+                        if (count > 0) {
+                            val gap = 6.dp.toPx()
+                            val slotW = (size.width - gap * (count - 1)) / count.toFloat()
+                            val barW = slotW * 0.62f
+                            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            for (idx in 0 until count) {
+                                val mins = dayLabels[idx].third
+                                val isToday = idx == count - 1
+                                val ratio = if (mins > 0) (mins.toFloat() / maxDayMins.toFloat()).coerceIn(0.18f, 1f) else 0.10f
+                                val barH = size.height * ratio
+                                val left = idx * (slotW + gap) + (slotW - barW) / 2f
+                                val top = size.height - barH
+                                val color = when {
+                                    isToday && mins > 0 -> primaryColor
+                                    mins > 0 -> pastBarColor
+                                    else -> emptyBarColor
+                                }
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(left, top),
+                                    size = Size(barW, barH),
+                                    cornerRadius = radius
                                 )
                             }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        dayLabels.forEachIndexed { idx, (_, shortLabel, _) ->
+                            val isToday = idx == dayLabels.lastIndex
+                            Text(
+                                text = shortLabel,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium
+                                ),
+                                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

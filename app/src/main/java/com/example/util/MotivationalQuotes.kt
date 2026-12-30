@@ -139,9 +139,9 @@ object MotivationalQuotes {
             "Mustafa Kemal Atatürk", "Mustafa Kemal Atatürk"
         ),
         BilingualQuote(
-            "Bugün çektiğin her zorluk, yarın anlatacağın başarı hikayenin bir parçasıdır.",
-            "Every struggle today becomes part of the success story you tell tomorrow.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Bilgi, insan için bitmeyen bir azıktır.",
+            "Knowledge is an inexhaustible provision for humankind.",
+            "Yusuf Has Hacib", "Yusuf Khass Hajib"
         ),
         BilingualQuote(
             "Sessizce ve kararlılıkla çalış; bırak başarın gürültü çıkarsın.",
@@ -154,14 +154,14 @@ object MotivationalQuotes {
             "Henry Ford", "Henry Ford"
         ),
         BilingualQuote(
-            "Ulaşmak istediğin hedef, vazgeçmediğin sürece sana her gün bir adım daha yaklaşır.",
-            "Your goal draws one step closer every day as long as you never give up.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "İlimden gidilmeyen yolun sonu karanlıktır.",
+            "The end of a path not guided by knowledge is darkness.",
+            "Hacı Bektaş Veli", "Haji Bektash Veli"
         ),
         BilingualQuote(
-            "Kendine inan; çünkü sen inandığında başarmak kaçınılmaz olur.",
-            "Believe in yourself; when you truly believe, success becomes inevitable.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Allah'a dayan, sa'ye sarıl, hikmete ram ol; yol varsa budur, bilmiyorum başka çıkar yol.",
+            "Rely on God, hold fast to effort, and follow wisdom; if there is a way, this is the only one.",
+            "Mehmet Akif Ersoy", "Mehmet Akif Ersoy"
         ),
         BilingualQuote(
             "Büyük hayaller kurun ve başarısız olmayı göze alın.",
@@ -194,9 +194,9 @@ object MotivationalQuotes {
             "Mevlana", "Rumi"
         ),
         BilingualQuote(
-            "Masadaki her saat, gelecekteki özgürlüğüne atılan bir adımdır.",
-            "Every hour at your desk is a step toward your future freedom.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Mucizevi bir çözüm yok; sadece sabır ve çok çalışmak var.",
+            "There is no miraculous solution; only patience and hard work.",
+            "Aliya İzzetbegoviç", "Alija Izetbegovic"
         ),
         BilingualQuote(
             "Başarısızlık yok, sadece geri bildirim ve gelişim var.",
@@ -214,9 +214,9 @@ object MotivationalQuotes {
             "Steve Jobs", "Steve Jobs"
         ),
         BilingualQuote(
-            "Rakiplerin uyurken senin masada olman, farkı yaratan şeydir.",
-            "Being at your desk while others sleep is what makes all the difference.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Erdemlerin en büyüğü ilimdir.",
+            "The greatest of all virtues is knowledge.",
+            "Farabi", "Al-Farabi"
         ),
         BilingualQuote(
             "Başarı bir yolculuktur, bir varış noktası değil.",
@@ -244,14 +244,14 @@ object MotivationalQuotes {
             "Truman Capote", "Truman Capote"
         ),
         BilingualQuote(
-            "Hedefine ulaşmak için attığın her adım, dünkünden daha güçlü olmanı sağlar.",
-            "Every step toward your goal makes you stronger than you were yesterday.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Kişinin gücü günün birinde tükenir ama bilgi yaşar.",
+            "A person's strength fades one day, yet knowledge endures.",
+            "Şeyh Edebali", "Sheikh Edebali"
         ),
         BilingualQuote(
-            "Sorularından korkma, yapamadığın her soru öğrenme fırsatıdır.",
-            "Never fear tough questions; every missed question is a chance to learn.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Murada ermek sabır iledir.",
+            "Reaching your true aim comes through patience.",
+            "Hacı Bektaş Veli", "Haji Bektash Veli"
         ),
         BilingualQuote(
             "Akıl ve azim birleştiğinde aşılmayacak engel yoktur.",
@@ -259,9 +259,9 @@ object MotivationalQuotes {
             "Sokrates", "Socrates"
         ),
         BilingualQuote(
-            "Hayalleriniz hedefiniz olsun, bahaneleriniz değil.",
-            "Make your dreams your goal, not your excuses.",
-            "Başlayalım Rehberlik", "Başlayalım Guidance"
+            "Damla damla göl olur; işleyen demir pas tutmaz.",
+            "Drop by drop a lake is formed; iron in use never rusts.",
+            "Türk Atasözü", "Turkish Proverb"
         ),
         BilingualQuote(
             "Zamanını yöneten, geleceğini yönetir.",

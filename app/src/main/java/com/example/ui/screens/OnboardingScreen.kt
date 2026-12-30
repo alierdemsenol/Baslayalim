@@ -99,6 +99,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -110,6 +111,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -130,6 +132,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,6 +168,7 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     val isBatterySaverEnabled by viewModel.isBatterySaverEnabled.collectAsState()
     val currentThemePalette by viewModel.themePalette.collectAsState()
     val currentThemeMode by viewModel.themeMode.collectAsState()
+    val privacyPolicyAccepted by viewModel.privacyPolicyAccepted.collectAsState()
     val isEffectiveDark = com.example.ui.theme.LocalIsDarkThemeActive.current
     val animationsEnabled = LocalAnimationsEnabled.current && !isBatterySaverEnabled
     var onboardingStep by remember { mutableIntStateOf(0) } // 0 = Welcome, 1 = Quick Setup
@@ -176,9 +180,12 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
     var showRestoreChooserDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showWifiSyncDialog by remember { mutableStateOf(false) }
+    var showPrivacyConsentDialog by remember { mutableStateOf(false) }
+    var privacyCheckboxChecked by remember { mutableStateOf(false) }
+    var openLegalDocType by remember { mutableStateOf<String?>(null) } // "KVKK" or "GPL"
     var jsonPasteInput by remember { mutableStateOf("") }
 
-    BackHandler(enabled = onboardingStep > 0 && !showWifiSyncDialog && !showRestoreDialog && !showRestoreChooserDialog) {
+    BackHandler(enabled = onboardingStep > 0 && !showWifiSyncDialog && !showRestoreDialog && !showRestoreChooserDialog && !showPrivacyConsentDialog && openLegalDocType == null) {
         onboardingStep = 0
     }
 
@@ -337,11 +344,11 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         .padding(vertical = 12.dp)
                 ) {
                     val primaryAccent = MaterialTheme.colorScheme.primary
-                    val angleRad: Float
-                    val pulseScale: Float
+                    val angleRadProvider: () -> Float
+                    val pulseScaleProvider: () -> Float
                     if (animationsEnabled) {
                         val infiniteTransition = rememberInfiniteTransition(label = "onboarding_spotlight")
-                        angleRad = infiniteTransition.animateFloat(
+                        val animAngle = infiniteTransition.animateFloat(
                             initialValue = 0f,
                             targetValue = (2.0 * Math.PI).toFloat(),
                             animationSpec = infiniteRepeatable(
@@ -349,8 +356,8 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                 repeatMode = RepeatMode.Restart
                             ),
                             label = "spotlight_orbit"
-                        ).value
-                        pulseScale = infiniteTransition.animateFloat(
+                        )
+                        val animPulse = infiniteTransition.animateFloat(
                             initialValue = 0.88f,
                             targetValue = 1.12f,
                             animationSpec = infiniteRepeatable(
@@ -358,10 +365,12 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                                 repeatMode = RepeatMode.Reverse
                             ),
                             label = "spotlight_pulse"
-                        ).value
+                        )
+                        angleRadProvider = { animAngle.value }
+                        pulseScaleProvider = { animPulse.value }
                     } else {
-                        angleRad = 0.9f
-                        pulseScale = 1f
+                        angleRadProvider = { 0.9f }
+                        pulseScaleProvider = { 1f }
                     }
 
                     val onboardingCutoutRes = R.drawable.onboarding_pencil_cutout
@@ -389,6 +398,8 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                         }
 
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            val angleRad = angleRadProvider()
+                            val pulseScale = pulseScaleProvider()
                             val center = Offset(size.width / 2f, size.height / 2f)
                             val baseRadius = size.minDimension * 0.44f
                             // Soft central ambient halo
@@ -557,7 +568,12 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
                     Button(
                         onClick = {
                             performAppHaptic(view, AppHapticTone.KEY_TAP)
-                            onboardingStep = 1
+                            if (privacyPolicyAccepted) {
+                                onboardingStep = 1
+                            } else {
+                                privacyCheckboxChecked = false
+                                showPrivacyConsentDialog = true
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1716,6 +1732,164 @@ fun OnboardingScreen(viewModel: StudyViewModel) {
             dismissButton = {
                 TextButton(onClick = { showRestoreDialog = false }) {
                     Text(TranslationHelper.getTranslation("cancel", lang))
+                }
+            }
+        )
+    }
+
+    if (showPrivacyConsentDialog) {
+        val linkColor = MaterialTheme.colorScheme.primary
+        val consentSentence = buildString {
+            append(TranslationHelper.getTranslation("privacy_checkbox_prefix", lang))
+            append(TranslationHelper.getTranslation("privacy_link_kvkk", lang))
+            append(TranslationHelper.getTranslation("privacy_checkbox_middle", lang))
+            append(TranslationHelper.getTranslation("privacy_link_gpl", lang))
+        }
+        AlertDialog(
+            modifier = Modifier.testTag("privacy_consent_dialog"),
+            onDismissRequest = { showPrivacyConsentDialog = false },
+            title = {
+                Text(
+                    text = TranslationHelper.getTranslation("privacy_dialog_title", lang),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = TranslationHelper.getTranslation("privacy_dialog_summary", lang),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = privacyCheckboxChecked,
+                                onCheckedChange = {
+                                    performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                                    privacyCheckboxChecked = it
+                                },
+                                modifier = Modifier.testTag("privacy_accept_checkbox")
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = consentSentence,
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 48.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = TranslationHelper.getTranslation("privacy_link_kvkk", lang),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = TextDecoration.Underline
+                                ),
+                                color = linkColor,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        openLegalDocType = "KVKK"
+                                    }
+                                    .testTag("privacy_link_kvkk_btn")
+                            )
+                            Text(
+                                text = TranslationHelper.getTranslation("privacy_link_gpl", lang),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = TextDecoration.Underline
+                                ),
+                                color = linkColor,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        openLegalDocType = "GPL"
+                                    }
+                                    .testTag("privacy_link_gpl_btn")
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = privacyCheckboxChecked,
+                    onClick = {
+                        performAppHaptic(view, AppHapticTone.CONFIRM)
+                        viewModel.acceptPrivacyPolicy()
+                        showPrivacyConsentDialog = false
+                        onboardingStep = 1
+                    },
+                    modifier = Modifier.testTag("privacy_confirm_btn")
+                ) {
+                    Text(TranslationHelper.getTranslation("privacy_accept_continue", lang))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPrivacyConsentDialog = false }) {
+                    Text(TranslationHelper.getTranslation("cancel", lang))
+                }
+            }
+        )
+    }
+
+    openLegalDocType?.let { docType ->
+        val isKvkk = docType == "KVKK"
+        val docTitle = TranslationHelper.getTranslation(
+            if (isKvkk) "privacy_doc_kvkk_title" else "privacy_doc_gpl_title",
+            lang
+        )
+        val docBody = TranslationHelper.getTranslation(
+            if (isKvkk) "privacy_doc_kvkk_body" else "privacy_doc_gpl_body",
+            lang
+        )
+        AlertDialog(
+            modifier = Modifier.testTag("privacy_full_doc_dialog"),
+            onDismissRequest = { openLegalDocType = null },
+            title = {
+                Text(
+                    text = docTitle,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = docBody,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { openLegalDocType = null },
+                    modifier = Modifier.testTag("privacy_full_doc_close_btn")
+                ) {
+                    Text(TranslationHelper.getTranslation("close", lang))
                 }
             }
         )

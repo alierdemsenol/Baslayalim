@@ -37,6 +37,58 @@ import java.util.Locale
 
 object BackupHelper {
 
+    private fun stripTodoReminders(rawJson: String): String {
+        if (rawJson.isBlank() || rawJson == "[]") return "[]"
+        return try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                obj.remove("reminderHour")
+                obj.remove("reminderMinute")
+            }
+            arr.toString()
+        } catch (_: Exception) {
+            rawJson
+        }
+    }
+
+    private fun todoTombstoneKey(t: com.example.data.model.TodoTask): String =
+        SyncTombstoneHelper.todoKey(t.dateKey, t.title, t.createdAt)
+
+    private fun planTombstoneKey(p: com.example.data.model.WeeklyPlanItem): String {
+        val startMin = p.startTime.split(":").let { parts ->
+            if (parts.size == 2) (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0) else 0
+        }
+        val title = listOf(p.examStage, p.subject, p.topic).filter { it.isNotBlank() }.joinToString(" ")
+        return SyncTombstoneHelper.planKey(p.dateKey, 0, startMin, title)
+    }
+
+    private fun sessionTombstoneKey(s: StudySession): String =
+        SyncTombstoneHelper.sessionKey(
+            startTimeMs = s.timestamp - (s.durationSeconds.coerceAtLeast(0L) * 1000L),
+            endTimeMs = s.timestamp,
+            title = s.subject
+        )
+
+    private fun timerTombstoneKey(t: CustomTimer): String =
+        SyncTombstoneHelper.timerKey(
+            name = t.title,
+            stage = "",
+            isPomodoro = false,
+            durationSeconds = t.targetTimestamp
+        )
+
+    private fun bookTombstoneKey(b: com.example.data.model.SavedBookEntry): String =
+        SyncTombstoneHelper.bookKey(b.bookName, b.subject, b.examStage)
+
+    private fun bulletTombstoneKey(dateStr: String, b: AgendaSubjectBullet): String =
+        SyncTombstoneHelper.bulletKey(
+            dateStr = dateStr,
+            bulletId = if (b.sessionTimestamp > 0L) b.sessionTimestamp else b.uniqueKey().hashCode().toLong(),
+            subject = b.subject,
+            createdAt = if (b.sessionTimestamp > 0L) b.sessionTimestamp else 0L
+        )
+
     suspend fun createBackupJson(
         context: Context,
         sessions: List<StudySession>,
@@ -47,11 +99,10 @@ object BackupHelper {
         val prefs = UserPreferences(context)
         val root = JSONObject()
 
-        root.put("version", 10)
+        root.put("version", 11)
         root.put("userName", prefs.userName)
         root.put("userTrack", prefs.userTrack)
         root.put("examTarget", prefs.examTarget)
-        root.put("isAmoledModeEnabled", prefs.isAmoledModeEnabled)
         root.put("isOnboarded", prefs.isOnboarded)
         root.put("customTytExamDate", prefs.customTytExamDate)
         root.put("customAytExamDate", prefs.customAytExamDate)
@@ -59,12 +110,20 @@ object BackupHelper {
         root.put("customLgsExamDate", prefs.customLgsExamDate)
         root.put("customKpssExamDate", prefs.customKpssExamDate)
         root.put("firstUsageTime", prefs.firstUsageTimestamp)
-        root.put("appThemeMode", prefs.appThemeMode)
-        root.put("appThemePalette", prefs.appThemePalette)
-        root.put("appAccentColorHex", prefs.appAccentColorHex)
         root.put("syncKey", prefs.syncKey)
         root.put("ydtLanguage", prefs.ydtLanguage)
         root.put("isParentPairingEnabled", prefs.isParentPairingEnabled)
+        root.put("includeBooksInSync", prefs.includeBooksInSync)
+        root.put("selectedDashboardExamIndex", prefs.selectedDashboardExamIndex)
+        root.put("selectedDashboardExamTitle", prefs.selectedDashboardExamTitle)
+        root.put("selectedTimerHubTab", prefs.selectedTimerHubTab)
+        root.put("selectedMainTab", prefs.selectedMainTab)
+        root.put("lastReportedWeekKey", prefs.lastReportedWeekKey)
+        root.put("lastReportedMonthKey", prefs.lastReportedMonthKey)
+        root.put("quoteDemotedDateStr", prefs.quoteDemotedDateStr)
+        root.put("lastManualAgendaSaveDateStr", prefs.lastManualAgendaSaveDateStr)
+        root.put("privacyPolicyAccepted", prefs.privacyPolicyAccepted)
+        root.put("syncTombstonesJson", SyncTombstoneHelper.encode(SyncTombstoneHelper.decode(prefs.syncTombstonesJson)))
         if (includeBooks) {
             root.put("savedBooksJson", prefs.savedBooksJson)
         }
@@ -72,7 +131,7 @@ object BackupHelper {
         val tutorialsArr = JSONArray()
         tutorialKeys.sorted().forEach { tutorialsArr.put(it) }
         root.put("completedTutorials", tutorialsArr)
-        root.put("todoTasksJson", prefs.todoTasksJson)
+        root.put("todoTasksJson", stripTodoReminders(prefs.todoTasksJson))
         root.put("weeklyPlansJson", prefs.weeklyPlansJson)
         root.put("deviceBrand", LocalSyncHelper.getDeviceBrandOnly())
         root.put("deviceModel", LocalSyncHelper.getDeviceModelOnly())
@@ -136,15 +195,61 @@ object BackupHelper {
             val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val db = AppDatabase.getDatabase(context)
 
+            // Merge tombstones first so deletions from either side are respected uniformly.
+            val incomingTombstonesRaw = root.optString("syncTombstonesJson", "")
+            val mergedTombstones = SyncTombstoneHelper.merge(prefs.syncTombstonesJson, incomingTombstonesRaw)
+            prefs.syncTombstonesJson = SyncTombstoneHelper.encode(mergedTombstones)
+
             val existingSessions = db.studySessionDao().getAllSessionsOnce()
+            val existingTimers = db.customTimerDao().getAllTimersOnce()
             val existingNotes = db.dailyNoteDao().getAllNotesOnce()
 
-            // Calculate activity scores so higher-activity side wins scalar conflicts while blank gaps fill from both sides
+            // Remove existing local records superseded by tombstones.
+            val survivingSessions = mutableListOf<StudySession>()
+            existingSessions.forEach { s ->
+                val key = sessionTombstoneKey(s)
+                if (SyncTombstoneHelper.isDeleted(mergedTombstones, key, s.timestamp)) {
+                    db.studySessionDao().deleteSession(s)
+                } else {
+                    survivingSessions.add(s)
+                }
+            }
+
+            val survivingTimers = mutableListOf<CustomTimer>()
+            existingTimers.forEach { t ->
+                val key = timerTombstoneKey(t)
+                if (SyncTombstoneHelper.isDeleted(mergedTombstones, key, 0L)) {
+                    db.customTimerDao().deleteTimer(t)
+                } else {
+                    survivingTimers.add(t)
+                }
+            }
+
+            val survivingNotes = mutableListOf<DailyNote>()
+            existingNotes.forEach { n ->
+                val nKey = SyncTombstoneHelper.noteKey(n.dateStr)
+                if (SyncTombstoneHelper.isDeleted(mergedTombstones, nKey, n.timestamp)) {
+                    db.dailyNoteDao().deleteNote(n)
+                } else {
+                    val filteredBullets = n.getSubjectBullets().filterNot { b ->
+                        val bKey = bulletTombstoneKey(n.dateStr, b)
+                        SyncTombstoneHelper.isDeleted(mergedTombstones, bKey, if (b.sessionTimestamp > 0L) b.sessionTimestamp else 0L)
+                    }
+                    if (filteredBullets.size != n.getSubjectBullets().size) {
+                        val cleaned = n.copy(subjectBulletsJson = DailyNote.encodeBullets(filteredBullets))
+                        db.dailyNoteDao().insertOrUpdateNote(cleaned)
+                        survivingNotes.add(cleaned)
+                    } else {
+                        survivingNotes.add(n)
+                    }
+                }
+            }
+
             val localActivityScore: Long =
-                existingSessions.size * 10L +
-                    (existingSessions.sumOf { it.durationSeconds } / 60L) +
-                    existingNotes.size * 5L +
-                    existingNotes.sumOf { it.studyDurationMinutes.toLong() + it.getSubjectBullets().size * 3L }
+                survivingSessions.size * 10L +
+                    (survivingSessions.sumOf { it.durationSeconds } / 60L) +
+                    survivingNotes.size * 5L +
+                    survivingNotes.sumOf { it.studyDurationMinutes.toLong() + it.getSubjectBullets().size * 3L }
 
             val incomingSessionsArray = root.optJSONArray("sessions")
             var incomingActivityScore = 0L
@@ -190,9 +295,8 @@ object BackupHelper {
                     prefs.examTarget = tgt
                 }
             }
-            if (root.has("isAmoledModeEnabled") && incomingWinsConflicts) {
-                prefs.isAmoledModeEnabled = root.optBoolean("isAmoledModeEnabled", false)
-            }
+            // Note: theme settings (isAmoledModeEnabled, appThemeMode, appThemePalette, appAccentColorHex)
+            // and notification/reminder settings are intentionally NOT synced or restored.
             if (root.has("customTytExamDate")) {
                 val tyt = root.optLong("customTytExamDate", 0L)
                 if (tyt > 0L && (incomingWinsConflicts || prefs.customTytExamDate == UserPreferences.defaultTytExamMillis())) {
@@ -230,22 +334,6 @@ object BackupHelper {
                     prefs.firstUsageTimestamp = if (cur > 0L) minOf(cur, fut) else fut
                 }
             }
-            if (root.has("appThemeMode") && incomingWinsConflicts) {
-                val theme = root.optString("appThemeMode", "SYSTEM")
-                if (theme == "SYSTEM" || theme == "LIGHT" || theme == "DARK") {
-                    prefs.appThemeMode = theme
-                }
-            }
-            if (root.has("appThemePalette") && incomingWinsConflicts) {
-                val palette = root.optString("appThemePalette", UserPreferences.PALETTE_MATERIAL)
-                prefs.appThemePalette = UserPreferences.normalizePalette(palette)
-            }
-            if (root.has("appAccentColorHex") && incomingWinsConflicts) {
-                val hex = root.optString("appAccentColorHex", UserPreferences.UNIFIED_MATERIAL_HEX)
-                if (hex.startsWith("#") && (hex.length == 7 || hex.length == 9)) {
-                    prefs.appAccentColorHex = hex
-                }
-            }
             if (root.has("syncKey") && (!prefs.isOnboarded || localActivityScore == 0L)) {
                 val key = root.optString("syncKey", "")
                 if (key.length == 4 && key.all { it.isDigit() }) {
@@ -261,15 +349,71 @@ object BackupHelper {
             if (root.has("isParentPairingEnabled") && incomingWinsConflicts) {
                 prefs.isParentPairingEnabled = root.optBoolean("isParentPairingEnabled", false)
             }
+            if (root.has("includeBooksInSync") && incomingWinsConflicts) {
+                prefs.includeBooksInSync = root.optBoolean("includeBooksInSync", true)
+            }
+            if (root.has("selectedDashboardExamIndex") && incomingWinsConflicts) {
+                prefs.selectedDashboardExamIndex = root.optInt("selectedDashboardExamIndex", 0)
+            }
+            if (root.has("selectedDashboardExamTitle") && incomingWinsConflicts) {
+                prefs.selectedDashboardExamTitle = root.optString("selectedDashboardExamTitle", "")
+            }
+            if (root.has("selectedTimerHubTab") && incomingWinsConflicts) {
+                prefs.selectedTimerHubTab = root.optInt("selectedTimerHubTab", 0)
+            }
+            if (root.has("selectedMainTab") && incomingWinsConflicts) {
+                prefs.selectedMainTab = root.optInt("selectedMainTab", 0)
+            }
+            if (root.has("lastReportedWeekKey")) {
+                val incW = root.optString("lastReportedWeekKey", "").trim()
+                if (incW.isNotEmpty() && incW > prefs.lastReportedWeekKey) {
+                    prefs.lastReportedWeekKey = incW
+                }
+            }
+            if (root.has("lastReportedMonthKey")) {
+                val incM = root.optString("lastReportedMonthKey", "").trim()
+                if (incM.isNotEmpty() && incM > prefs.lastReportedMonthKey) {
+                    prefs.lastReportedMonthKey = incM
+                }
+            }
+            if (root.has("quoteDemotedDateStr")) {
+                val incQ = root.optString("quoteDemotedDateStr", "").trim()
+                if (incQ.isNotEmpty() && incQ > prefs.quoteDemotedDateStr) {
+                    prefs.quoteDemotedDateStr = incQ
+                }
+            }
+            if (root.has("lastManualAgendaSaveDateStr")) {
+                val incA = root.optString("lastManualAgendaSaveDateStr", "").trim()
+                if (incA.isNotEmpty() && incA > prefs.lastManualAgendaSaveDateStr) {
+                    prefs.lastManualAgendaSaveDateStr = incA
+                }
+            }
+            if (root.has("privacyPolicyAccepted") && root.optBoolean("privacyPolicyAccepted", false)) {
+                prefs.privacyPolicyAccepted = true
+            }
             if (root.has("savedBooksJson")) {
                 val incomingBooks = com.example.data.model.SavedBookHelper.decodeList(
                     root.optString("savedBooksJson", "[]")
                 )
                 var mergedBooks = com.example.data.model.SavedBookHelper.decodeList(prefs.savedBooksJson)
                 incomingBooks.forEach { b ->
-                    mergedBooks = com.example.data.model.SavedBookHelper.mergeBookEntry(mergedBooks, b)
+                    val bTs = maxOf(b.lastUsedAt, b.completedAt, b.addedAt)
+                    if (!SyncTombstoneHelper.isDeleted(mergedTombstones, bookTombstoneKey(b), bTs)) {
+                        mergedBooks = com.example.data.model.SavedBookHelper.mergeBookEntry(mergedBooks, b)
+                    }
+                }
+                mergedBooks = mergedBooks.filterNot { b ->
+                    val bTs = maxOf(b.lastUsedAt, b.completedAt, b.addedAt)
+                    SyncTombstoneHelper.isDeleted(mergedTombstones, bookTombstoneKey(b), bTs)
                 }
                 prefs.savedBooksJson = com.example.data.model.SavedBookHelper.encodeList(mergedBooks)
+            } else {
+                val localBooks = com.example.data.model.SavedBookHelper.decodeList(prefs.savedBooksJson)
+                    .filterNot { b ->
+                        val bTs = maxOf(b.lastUsedAt, b.completedAt, b.addedAt)
+                        SyncTombstoneHelper.isDeleted(mergedTombstones, bookTombstoneKey(b), bTs)
+                    }
+                prefs.savedBooksJson = com.example.data.model.SavedBookHelper.encodeList(localBooks)
             }
             if (root.has("completedTutorials")) {
                 val incTutorialsArr = root.optJSONArray("completedTutorials")
@@ -284,14 +428,35 @@ object BackupHelper {
                 prefs.completedTutorialsJson = com.example.data.model.WeeklyPlanHelper.encodeTutorialSet(mergedTutorials)
             }
             if (root.has("todoTasksJson")) {
-                val incTodos = com.example.data.model.TodoTaskHelper.decodeList(root.optString("todoTasksJson", "[]"))
                 val localTodos = com.example.data.model.TodoTaskHelper.decodeList(prefs.todoTasksJson)
-                val mergedTodos = com.example.data.model.TodoTaskHelper.mergeLists(localTodos, incTodos)
+                val localById = localTodos.associateBy { it.id }
+                // Strip incoming reminder times and preserve local reminder times so reminders stay device-local.
+                val incTodos = com.example.data.model.TodoTaskHelper.decodeList(root.optString("todoTasksJson", "[]"))
+                    .map { inc ->
+                        val local = localById[inc.id]
+                        inc.copy(
+                            reminderHour = local?.reminderHour,
+                            reminderMinute = local?.reminderMinute
+                        )
+                    }
+                    .filterNot { t ->
+                        SyncTombstoneHelper.isDeleted(mergedTombstones, todoTombstoneKey(t), t.updatedAt)
+                    }
+                val filteredLocalTodos = localTodos.filterNot { t ->
+                    SyncTombstoneHelper.isDeleted(mergedTombstones, todoTombstoneKey(t), t.updatedAt)
+                }
+                val mergedTodos = com.example.data.model.TodoTaskHelper.mergeLists(filteredLocalTodos, incTodos)
                 prefs.todoTasksJson = com.example.data.model.TodoTaskHelper.encodeList(mergedTodos)
             }
             if (root.has("weeklyPlansJson")) {
-                val incPlans = com.example.data.model.WeeklyPlanHelper.decodeList(root.optString("weeklyPlansJson", "[]"))
                 val localPlans = com.example.data.model.WeeklyPlanHelper.decodeList(prefs.weeklyPlansJson)
+                    .filterNot { p ->
+                        SyncTombstoneHelper.isDeleted(mergedTombstones, planTombstoneKey(p), p.updatedAt)
+                    }
+                val incPlans = com.example.data.model.WeeklyPlanHelper.decodeList(root.optString("weeklyPlansJson", "[]"))
+                    .filterNot { p ->
+                        SyncTombstoneHelper.isDeleted(mergedTombstones, planTombstoneKey(p), p.updatedAt)
+                    }
                 val mergedPlans = com.example.data.model.WeeklyPlanHelper.mergeLists(localPlans, incPlans)
                 prefs.weeklyPlansJson = com.example.data.model.WeeklyPlanHelper.encodeList(mergedPlans)
             }
@@ -301,7 +466,7 @@ object BackupHelper {
 
             val sessionsArray = incomingSessionsArray
             if (sessionsArray != null) {
-                val existingSignatures = existingSessions.map {
+                val existingSignatures = survivingSessions.map {
                     "${it.timestamp}_${it.subject}_${it.durationSeconds}_${it.sessionType}"
                 }.toMutableSet()
 
@@ -318,20 +483,23 @@ object BackupHelper {
                     } else {
                         dateFmt.format(Date(timestamp))
                     }
+                    val session = StudySession(
+                        subject = subject,
+                        durationSeconds = durationSeconds,
+                        sessionType = sessionType,
+                        blocksCompleted = sObj.optInt("blocksCompleted", 1).coerceAtLeast(0),
+                        emergencyCount = sObj.optInt("emergencyCount", 0).coerceAtLeast(0),
+                        timestamp = timestamp,
+                        dateFormatted = dateFormatted,
+                        examStage = examStage
+                    )
+                    if (SyncTombstoneHelper.isDeleted(mergedTombstones, sessionTombstoneKey(session), session.timestamp)) {
+                        continue
+                    }
                     val sig = "${timestamp}_${subject}_${durationSeconds}_${sessionType}"
 
                     if (!existingSignatures.contains(sig)) {
                         existingSignatures.add(sig)
-                        val session = StudySession(
-                            subject = subject,
-                            durationSeconds = durationSeconds,
-                            sessionType = sessionType,
-                            blocksCompleted = sObj.optInt("blocksCompleted", 1).coerceAtLeast(0),
-                            emergencyCount = sObj.optInt("emergencyCount", 0).coerceAtLeast(0),
-                            timestamp = timestamp,
-                            dateFormatted = dateFormatted,
-                            examStage = examStage
-                        )
                         db.studySessionDao().insertSession(session)
                         newlyImportedSessions.add(session)
                     }
@@ -340,8 +508,7 @@ object BackupHelper {
 
             val timersArray = root.optJSONArray("customTimers")
             if (timersArray != null) {
-                val existingTimers = db.customTimerDao().getAllTimersOnce()
-                val existingTimerSigs = existingTimers.map {
+                val existingTimerSigs = survivingTimers.map {
                     "${it.title}_${it.targetTimestamp}"
                 }.toMutableSet()
 
@@ -349,23 +516,22 @@ object BackupHelper {
                     val tObj = timersArray.optJSONObject(i) ?: continue
                     val title = tObj.optString("title", "Özel Sayaç").ifBlank { "Özel Sayaç" }
                     val targetTimestamp = tObj.optLong("targetTimestamp", System.currentTimeMillis())
+                    val timer = CustomTimer(title = title, targetTimestamp = targetTimestamp)
+                    if (SyncTombstoneHelper.isDeleted(mergedTombstones, timerTombstoneKey(timer), 0L)) {
+                        continue
+                    }
                     val sig = "${title}_${targetTimestamp}"
 
                     if (!existingTimerSigs.contains(sig)) {
                         existingTimerSigs.add(sig)
-                        db.customTimerDao().insertTimer(
-                            CustomTimer(
-                                title = title,
-                                targetTimestamp = targetTimestamp
-                            )
-                        )
+                        db.customTimerDao().insertTimer(timer)
                     }
                 }
             }
 
             val notesArray = incomingNotesArray
             if (notesArray != null) {
-                val existingByDate = existingNotes.associateBy { it.dateStr }
+                val existingByDate = survivingNotes.associateBy { it.dateStr }.toMutableMap()
                 for (i in 0 until notesArray.length()) {
                     val nObj = notesArray.optJSONObject(i) ?: continue
                     val dateStr = nObj.optString("dateStr", "").trim()
@@ -376,7 +542,11 @@ object BackupHelper {
                     val incomingBulletsJson = nObj.optString("subjectBulletsJson", "[]").ifBlank { "[]" }
 
                     if (dateStr.isNotBlank()) {
-                        val incomingNote = DailyNote(
+                        val nKey = SyncTombstoneHelper.noteKey(dateStr)
+                        if (SyncTombstoneHelper.isDeleted(mergedTombstones, nKey, incomingTs)) {
+                            continue
+                        }
+                        val rawIncomingNote = DailyNote(
                             dateStr = dateStr,
                             noteText = incomingNoteText,
                             mood = incomingMood,
@@ -384,25 +554,42 @@ object BackupHelper {
                             studyDurationMinutes = incomingMinutes,
                             subjectBulletsJson = incomingBulletsJson
                         )
+                        val incomingBullets = rawIncomingNote.getSubjectBullets().filterNot { b ->
+                            SyncTombstoneHelper.isDeleted(
+                                mergedTombstones,
+                                bulletTombstoneKey(dateStr, b),
+                                if (b.sessionTimestamp > 0L) b.sessionTimestamp else 0L
+                            )
+                        }
+                        val incomingNote = rawIncomingNote.copy(
+                            subjectBulletsJson = DailyNote.encodeBullets(incomingBullets)
+                        )
 
                         val existing = existingByDate[dateStr]
                         val mergedNote = if (existing == null) {
                             incomingNote
                         } else {
-                            // If higher-activity device wins scalar conflicts, still union all non-duplicate bullets from both sides
-                            val primaryFirst = if (incomingWinsConflicts) {
+                            val incomingIsNewer = incomingNote.timestamp >= existing.timestamp
+                            val primaryFirst = if (incomingIsNewer) {
                                 incomingNote.getSubjectBullets() + existing.getSubjectBullets()
                             } else {
                                 existing.getSubjectBullets() + incomingNote.getSubjectBullets()
                             }
                             val deduped = linkedMapOf<String, AgendaSubjectBullet>()
                             primaryFirst.forEach { b ->
+                                if (SyncTombstoneHelper.isDeleted(
+                                        mergedTombstones,
+                                        bulletTombstoneKey(dateStr, b),
+                                        if (b.sessionTimestamp > 0L) b.sessionTimestamp else 0L
+                                    )
+                                ) {
+                                    return@forEach
+                                }
                                 val key = b.uniqueKey()
                                 val prev = deduped[key]
                                 if (prev == null) {
                                     deduped[key] = b
                                 } else {
-                                    // Fill empty details mutually if one side lacks sourceBook or examStage
                                     deduped[key] = prev.copy(
                                         testCount = maxOf(prev.testCount, b.testCount),
                                         sourceBook = prev.sourceBook.ifBlank { b.sourceBook },
@@ -421,14 +608,14 @@ object BackupHelper {
                                 existing.noteText == incomingNote.noteText -> existing.noteText
                                 incomingNote.noteText.contains(existing.noteText) -> incomingNote.noteText
                                 existing.noteText.contains(incomingNote.noteText) -> existing.noteText
-                                incomingWinsConflicts -> "${incomingNote.noteText}\n${existing.noteText}"
+                                incomingIsNewer -> "${incomingNote.noteText}\n${existing.noteText}"
                                 else -> "${existing.noteText}\n${incomingNote.noteText}"
                             }
 
                             val mergedMood = when {
                                 existing.mood.isBlank() -> incomingNote.mood
                                 incomingNote.mood.isBlank() -> existing.mood
-                                incomingWinsConflicts -> incomingNote.mood
+                                incomingIsNewer -> incomingNote.mood
                                 else -> existing.mood
                             }
 
@@ -442,6 +629,7 @@ object BackupHelper {
                             )
                         }
                         db.dailyNoteDao().insertOrUpdateNote(mergedNote)
+                        existingByDate[dateStr] = mergedNote
                     }
                 }
             }
@@ -455,14 +643,17 @@ object BackupHelper {
                 )
             }
 
-            // Backfill source books from all notes
+            // Backfill source books from all notes while respecting book tombstones
             val allNotesNow = db.dailyNoteDao().getAllNotesOnce()
             val existingBooks = com.example.data.model.SavedBookHelper.decodeList(prefs.savedBooksJson)
             val backfilledBooks = com.example.data.model.SavedBookHelper.backfillFromNotes(
                 existingBooks,
                 allNotesNow,
                 prefs.examTarget
-            )
+            ).filterNot { b ->
+                val bTs = maxOf(b.lastUsedAt, b.completedAt, b.addedAt)
+                SyncTombstoneHelper.isDeleted(mergedTombstones, bookTombstoneKey(b), bTs)
+            }
             prefs.savedBooksJson = com.example.data.model.SavedBookHelper.encodeList(backfilledBooks)
 
             ExamWidgetUpdater.updateAllWidgets(context)

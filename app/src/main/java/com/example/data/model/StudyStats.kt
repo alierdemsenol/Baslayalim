@@ -45,12 +45,47 @@ data class StageStat(
     val denemesSolved: Int
 )
 
+data class SubjectComparisonStat(
+    val subject: String,
+    val examStage: String,
+    val currentMinutes: Int,
+    val previousMinutes: Int,
+    val currentTests: Int,
+    val previousTests: Int,
+    val currentQuestions: Int,
+    val previousQuestions: Int
+)
+
+data class PeriodComparisonSummary(
+    val periodKey: String, // "TODAY", "WEEK", "MONTH", "ALL"
+    val primaryLabelKey: String = "",
+    val currentMinutes: Int = 0,
+    val referenceMinutes: Int = 0,
+    val currentTests: Int = 0,
+    val referenceTests: Int = 0,
+    val currentQuestions: Int = 0,
+    val referenceQuestions: Int = 0,
+    val weeklyDailyAvgMinutes: Int = 0,
+    val weeklyDailyAvgTests: Int = 0,
+    val weeklyDailyAvgQuestions: Int = 0,
+    val bestDayDateStr: String = "",
+    val bestDayMinutes: Int = 0,
+    val bestDayTests: Int = 0,
+    val bestDayQuestions: Int = 0,
+    val bestWeekLabel: String = "",
+    val bestWeekMinutes: Int = 0,
+    val bestWeekTests: Int = 0,
+    val bestWeekQuestions: Int = 0,
+    val subjectDeltas: List<SubjectComparisonStat> = emptyList()
+)
+
 data class DashboardStats(
     val averageDailyMinutes: Int = 0,
     val todayTotalMinutes: Int = 0,
     val totalAllTimeMinutes: Int = 0,
     val activeDaysCount: Int = 0,
     val totalTestsSolved: Int = 0,
+    val totalQuestionsSolved: Int = 0,
     val totalTopicsReviewed: Int = 0,
     val totalDenemesSolved: Int = 0,
     val bestDayDateStr: String = "",
@@ -141,6 +176,304 @@ object StudyStatsCalculator {
         }
         val diffMs = (endCal.timeInMillis - startCal.timeInMillis).coerceAtLeast(0L)
         return ((diffMs / (24L * 3600L * 1000L)).toInt() + 1).coerceAtLeast(1)
+    }
+
+    fun todayDateRangeKeys(nowMillis: Long = System.currentTimeMillis()): Pair<String, String> {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val key = dateFmt.format(Date(nowMillis))
+        return key to key
+    }
+
+    fun computeToday(
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): DashboardStats {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayKey = dateFmt.format(Date(nowMillis))
+        val todaySessions = sessions.filter { s ->
+            val key = s.dateFormatted.ifBlank { dateFmt.format(Date(s.timestamp)) }
+            key == todayKey
+        }
+        val todayNotes = notes.filter { it.dateStr == todayKey }
+        return compute(todaySessions, todayNotes, nowMillis, nowMillis)
+    }
+
+    fun computeRange(
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        startDateKey: String,
+        endDateKey: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): DashboardStats {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val filteredSessions = sessions.filter { s ->
+            val key = s.dateFormatted.ifBlank { dateFmt.format(Date(s.timestamp)) }
+            key >= startDateKey && key <= endDateKey
+        }
+        val filteredNotes = notes.filter { it.dateStr >= startDateKey && it.dateStr <= endDateKey }
+        return compute(filteredSessions, filteredNotes, nowMillis, null)
+    }
+
+    fun computeComparison(
+        periodKey: String, // "TODAY", "WEEK", "MONTH", "ALL"
+        sessions: List<StudySession>,
+        notes: List<DailyNote>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PeriodComparisonSummary {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        fun dayShift(days: Int, baseMs: Long = nowMillis): String {
+            val c = Calendar.getInstance().apply {
+                timeInMillis = baseMs
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                add(Calendar.DAY_OF_YEAR, days)
+            }
+            return dateFmt.format(c.time)
+        }
+        fun mondayOf(baseMs: Long): Calendar = Calendar.getInstance().apply {
+            timeInMillis = baseMs
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val diff = when (get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> 0
+                Calendar.TUESDAY -> 1
+                Calendar.WEDNESDAY -> 2
+                Calendar.THURSDAY -> 3
+                Calendar.FRIDAY -> 4
+                Calendar.SATURDAY -> 5
+                Calendar.SUNDAY -> 6
+                else -> 0
+            }
+            add(Calendar.DAY_OF_YEAR, -diff)
+        }
+
+        // Precompute per-day totals across all history for best-day / best-week records.
+        val daySessionSecs = mutableMapOf<String, Long>()
+        val dayAgendaMins = mutableMapOf<String, Int>()
+        val dayTests = mutableMapOf<String, Int>()
+        val dayQuestions = mutableMapOf<String, Int>()
+        sessions.forEach { s ->
+            val key = s.dateFormatted.ifBlank { dateFmt.format(Date(s.timestamp)) }
+            if (s.durationSeconds > 0L) {
+                daySessionSecs[key] = (daySessionSecs[key] ?: 0L) + s.durationSeconds
+            }
+        }
+        notes.forEach { n ->
+            if (n.studyDurationMinutes > 0) {
+                dayAgendaMins[n.dateStr] = maxOf(dayAgendaMins[n.dateStr] ?: 0, n.studyDurationMinutes)
+            }
+            n.getSubjectBullets().forEach { b ->
+                when (b.studyType) {
+                    AgendaSubjectBullet.STUDY_TYPE_PRACTICE -> {
+                        dayTests[n.dateStr] = (dayTests[n.dateStr] ?: 0) + b.testCount.coerceAtLeast(1)
+                        dayQuestions[n.dateStr] = (dayQuestions[n.dateStr] ?: 0) + b.totalQuestions.coerceAtLeast(0)
+                    }
+                    AgendaSubjectBullet.STUDY_TYPE_TIMER -> {
+                        if (b.testCount > 0) {
+                            dayTests[n.dateStr] = (dayTests[n.dateStr] ?: 0) + b.testCount
+                        }
+                        if (b.totalQuestions > 0) {
+                            dayQuestions[n.dateStr] = (dayQuestions[n.dateStr] ?: 0) + b.totalQuestions
+                        }
+                    }
+                    AgendaSubjectBullet.STUDY_TYPE_DENEME -> {
+                        if (b.totalQuestions > 0) {
+                            dayQuestions[n.dateStr] = (dayQuestions[n.dateStr] ?: 0) + b.totalQuestions
+                        }
+                    }
+                }
+            }
+        }
+        val allDates = (daySessionSecs.keys + dayAgendaMins.keys + dayTests.keys + dayQuestions.keys).toSet()
+        var bestDayKey = ""
+        var bestDayMins = 0
+        var bestDayT = 0
+        var bestDayQ = 0
+
+        val weekTotals = mutableMapOf<String, Triple<Int, Int, Int>>() // mondayKey -> (mins, tests, questions)
+        allDates.forEach { dk ->
+            val sm = (((daySessionSecs[dk] ?: 0L) + 30L) / 60L).toInt()
+            val dm = maxOf(sm, dayAgendaMins[dk] ?: 0)
+            val dt = dayTests[dk] ?: 0
+            val dq = dayQuestions[dk] ?: 0
+            if (dm > bestDayMins || (dm == bestDayMins && dq > bestDayQ) || (dm == bestDayMins && dq == bestDayQ && dt > bestDayT)) {
+                if (dm > 0 || dt > 0 || dq > 0) {
+                    bestDayKey = dk
+                    bestDayMins = dm
+                    bestDayT = dt
+                    bestDayQ = dq
+                }
+            }
+            val parsed = runCatching { dateFmt.parse(dk)?.time }.getOrNull()
+            if (parsed != null) {
+                val wk = dateFmt.format(mondayOf(parsed).time)
+                val prev = weekTotals[wk] ?: Triple(0, 0, 0)
+                weekTotals[wk] = Triple(prev.first + dm, prev.second + dt, prev.third + dq)
+            }
+        }
+        val bestWeekEntry = weekTotals.entries.maxByOrNull { it.value.first * 1000L + it.value.third }
+        val bestWeekLabel = bestWeekEntry?.key?.let { wkStart ->
+            val cal = runCatching {
+                Calendar.getInstance().apply {
+                    time = dateFmt.parse(wkStart) ?: Date()
+                    add(Calendar.DAY_OF_YEAR, 6)
+                }
+            }.getOrNull()
+            if (cal != null) "$wkStart - ${dateFmt.format(cal.time)}" else wkStart
+        } ?: ""
+
+        fun buildSubjectDeltas(currentStats: DashboardStats, prevStats: DashboardStats): List<SubjectComparisonStat> {
+            val keys = linkedSetOf<Pair<String, String>>()
+            currentStats.timeBySubjectAndStage.forEach { keys.add(it.subject to it.examStage) }
+            prevStats.timeBySubjectAndStage.forEach { keys.add(it.subject to it.examStage) }
+            currentStats.practiceBySubjectAndStage.forEach { keys.add(it.subject to it.examStage) }
+            prevStats.practiceBySubjectAndStage.forEach { keys.add(it.subject to it.examStage) }
+
+            val curTime = currentStats.timeBySubjectAndStage.associate { (it.subject to it.examStage) to ((it.totalSeconds + 30L) / 60L).toInt() }
+            val prvTime = prevStats.timeBySubjectAndStage.associate { (it.subject to it.examStage) to ((it.totalSeconds + 30L) / 60L).toInt() }
+            val curTests = currentStats.practiceBySubjectAndStage.associate { (it.subject to it.examStage) to it.totalTests }
+            val prvTests = prevStats.practiceBySubjectAndStage.associate { (it.subject to it.examStage) to it.totalTests }
+
+            return keys.map { key ->
+                SubjectComparisonStat(
+                    subject = key.first,
+                    examStage = key.second,
+                    currentMinutes = curTime[key] ?: 0,
+                    previousMinutes = prvTime[key] ?: 0,
+                    currentTests = curTests[key] ?: 0,
+                    previousTests = prvTests[key] ?: 0,
+                    currentQuestions = 0,
+                    previousQuestions = 0
+                )
+            }.filter { it.currentMinutes > 0 || it.previousMinutes > 0 || it.currentTests > 0 || it.previousTests > 0 }
+                .sortedByDescending { maxOf(it.currentMinutes, it.previousMinutes) * 10 + maxOf(it.currentTests, it.previousTests) }
+                .take(8)
+        }
+
+        val (weekStart, weekEnd) = currentWeekDateRangeKeys(nowMillis)
+        val weekNowStats = computeRange(sessions, notes, weekStart, weekEnd, nowMillis)
+        val weekMon = mondayOf(nowMillis)
+        val daysInWeekSoFar = (((nowMillis - weekMon.timeInMillis).coerceAtLeast(0L)) / (24L * 3600L * 1000L)).toInt() + 1
+
+        return when (periodKey) {
+            "TODAY" -> {
+                val todayStats = computeToday(sessions, notes, nowMillis)
+                val yesterdayKey = dayShift(-1)
+                val yesterdayStats = computeRange(sessions, notes, yesterdayKey, yesterdayKey, nowMillis)
+                PeriodComparisonSummary(
+                    periodKey = "TODAY",
+                    primaryLabelKey = "stats_cmp_vs_yesterday",
+                    currentMinutes = todayStats.totalAllTimeMinutes,
+                    referenceMinutes = yesterdayStats.totalAllTimeMinutes,
+                    currentTests = todayStats.totalTestsSolved,
+                    referenceTests = yesterdayStats.totalTestsSolved,
+                    currentQuestions = todayStats.totalQuestionsSolved,
+                    referenceQuestions = yesterdayStats.totalQuestionsSolved,
+                    weeklyDailyAvgMinutes = weekNowStats.totalAllTimeMinutes / daysInWeekSoFar.coerceAtLeast(1),
+                    weeklyDailyAvgTests = weekNowStats.totalTestsSolved / daysInWeekSoFar.coerceAtLeast(1),
+                    weeklyDailyAvgQuestions = weekNowStats.totalQuestionsSolved / daysInWeekSoFar.coerceAtLeast(1),
+                    bestDayDateStr = bestDayKey,
+                    bestDayMinutes = bestDayMins,
+                    bestDayTests = bestDayT,
+                    bestDayQuestions = bestDayQ,
+                    bestWeekLabel = bestWeekLabel,
+                    bestWeekMinutes = bestWeekEntry?.value?.first ?: 0,
+                    bestWeekTests = bestWeekEntry?.value?.second ?: 0,
+                    bestWeekQuestions = bestWeekEntry?.value?.third ?: 0,
+                    subjectDeltas = buildSubjectDeltas(todayStats, yesterdayStats)
+                )
+            }
+            "WEEK" -> {
+                val prevMon = (weekMon.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -7) }
+                val prevSun = (weekMon.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+                val prevWeekStats = computeRange(sessions, notes, dateFmt.format(prevMon.time), dateFmt.format(prevSun.time), nowMillis)
+                PeriodComparisonSummary(
+                    periodKey = "WEEK",
+                    primaryLabelKey = "stats_cmp_vs_last_week",
+                    currentMinutes = weekNowStats.totalAllTimeMinutes,
+                    referenceMinutes = prevWeekStats.totalAllTimeMinutes,
+                    currentTests = weekNowStats.totalTestsSolved,
+                    referenceTests = prevWeekStats.totalTestsSolved,
+                    currentQuestions = weekNowStats.totalQuestionsSolved,
+                    referenceQuestions = prevWeekStats.totalQuestionsSolved,
+                    bestDayDateStr = bestDayKey,
+                    bestDayMinutes = bestDayMins,
+                    bestDayTests = bestDayT,
+                    bestDayQuestions = bestDayQ,
+                    bestWeekLabel = bestWeekLabel,
+                    bestWeekMinutes = bestWeekEntry?.value?.first ?: 0,
+                    bestWeekTests = bestWeekEntry?.value?.second ?: 0,
+                    bestWeekQuestions = bestWeekEntry?.value?.third ?: 0,
+                    subjectDeltas = buildSubjectDeltas(weekNowStats, prevWeekStats)
+                )
+            }
+            "MONTH" -> {
+                val (monthStart, monthEnd) = currentMonthDateRangeKeys(nowMillis)
+                val monthNowStats = computeRange(sessions, notes, monthStart, monthEnd, nowMillis)
+                val prevMonthStartCal = Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    add(Calendar.MONTH, -1)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val prevMonthEndCal = (prevMonthStartCal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                }
+                val prevMonthStats = computeRange(
+                    sessions,
+                    notes,
+                    dateFmt.format(prevMonthStartCal.time),
+                    dateFmt.format(prevMonthEndCal.time),
+                    nowMillis
+                )
+                PeriodComparisonSummary(
+                    periodKey = "MONTH",
+                    primaryLabelKey = "stats_cmp_vs_last_month",
+                    currentMinutes = monthNowStats.totalAllTimeMinutes,
+                    referenceMinutes = prevMonthStats.totalAllTimeMinutes,
+                    currentTests = monthNowStats.totalTestsSolved,
+                    referenceTests = prevMonthStats.totalTestsSolved,
+                    currentQuestions = monthNowStats.totalQuestionsSolved,
+                    referenceQuestions = prevMonthStats.totalQuestionsSolved,
+                    bestDayDateStr = monthNowStats.bestDayDateStr.ifBlank { bestDayKey },
+                    bestDayMinutes = if (monthNowStats.bestDayMinutes > 0) monthNowStats.bestDayMinutes else bestDayMins,
+                    bestDayTests = dayTests[monthNowStats.bestDayDateStr] ?: bestDayT,
+                    bestDayQuestions = dayQuestions[monthNowStats.bestDayDateStr] ?: bestDayQ,
+                    bestWeekLabel = bestWeekLabel,
+                    bestWeekMinutes = bestWeekEntry?.value?.first ?: 0,
+                    bestWeekTests = bestWeekEntry?.value?.second ?: 0,
+                    bestWeekQuestions = bestWeekEntry?.value?.third ?: 0,
+                    subjectDeltas = buildSubjectDeltas(monthNowStats, prevMonthStats)
+                )
+            }
+            else -> {
+                val allStats = compute(sessions, notes, nowMillis, null)
+                PeriodComparisonSummary(
+                    periodKey = "ALL",
+                    primaryLabelKey = "stats_cmp_all_highlights",
+                    currentMinutes = allStats.totalAllTimeMinutes,
+                    currentTests = allStats.totalTestsSolved,
+                    currentQuestions = allStats.totalQuestionsSolved,
+                    bestDayDateStr = bestDayKey,
+                    bestDayMinutes = bestDayMins,
+                    bestDayTests = bestDayT,
+                    bestDayQuestions = bestDayQ,
+                    bestWeekLabel = bestWeekLabel,
+                    bestWeekMinutes = bestWeekEntry?.value?.first ?: 0,
+                    bestWeekTests = bestWeekEntry?.value?.second ?: 0,
+                    bestWeekQuestions = bestWeekEntry?.value?.third ?: 0
+                )
+            }
+        }
     }
 
     fun computeWeekly(
@@ -257,6 +590,7 @@ object StudyStatsCalculator {
         val stageManualAgendaMins = mutableMapOf<String, Int>()
 
         var totalTests = 0
+        var totalQuestions = 0
         var totalReviewed = 0
         var totalDenemes = 0
 
@@ -283,6 +617,7 @@ object StudyStatsCalculator {
                     AgendaSubjectBullet.STUDY_TYPE_PRACTICE -> {
                         val tests = b.testCount.coerceAtLeast(1)
                         totalTests += tests
+                        totalQuestions += b.totalQuestions.coerceAtLeast(0)
                         totalReviewed += 1
                         stageTests[stage] = (stageTests[stage] ?: 0) + tests
                         stageReviewed[stage] = (stageReviewed[stage] ?: 0) + 1
@@ -294,12 +629,30 @@ object StudyStatsCalculator {
                         val curSt = practiceTestsBySubjectStage[subj to stage] ?: (0 to 0)
                         practiceTestsBySubjectStage[subj to stage] = (curSt.first + tests) to (curSt.second + 1)
                     }
+                    AgendaSubjectBullet.STUDY_TYPE_TIMER -> {
+                        if (b.testCount > 0) {
+                            val tests = b.testCount
+                            totalTests += tests
+                            stageTests[stage] = (stageTests[stage] ?: 0) + tests
+
+                            val subj = b.subject.trim().ifBlank { "Genel" }
+                            val cur = practiceTestsBySubject[subj] ?: (0 to 0)
+                            practiceTestsBySubject[subj] = (cur.first + tests) to (cur.second + 1)
+
+                            val curSt = practiceTestsBySubjectStage[subj to stage] ?: (0 to 0)
+                            practiceTestsBySubjectStage[subj to stage] = (curSt.first + tests) to (curSt.second + 1)
+                        }
+                        if (b.totalQuestions > 0) {
+                            totalQuestions += b.totalQuestions
+                        }
+                    }
                     AgendaSubjectBullet.STUDY_TYPE_REVIEW -> {
                         totalReviewed += 1
                         stageReviewed[stage] = (stageReviewed[stage] ?: 0) + 1
                     }
                     AgendaSubjectBullet.STUDY_TYPE_DENEME -> {
                         totalDenemes += 1
+                        totalQuestions += b.totalQuestions.coerceAtLeast(0)
                         stageDenemes[stage] = (stageDenemes[stage] ?: 0) + 1
                     }
                 }
@@ -400,6 +753,7 @@ object StudyStatsCalculator {
             totalAllTimeMinutes = totalMinutes,
             activeDaysCount = activeDays,
             totalTestsSolved = totalTests,
+            totalQuestionsSolved = totalQuestions,
             totalTopicsReviewed = totalReviewed,
             totalDenemesSolved = totalDenemes,
             bestDayDateStr = bestDayDateStr,

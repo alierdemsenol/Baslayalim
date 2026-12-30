@@ -57,6 +57,7 @@ import com.example.util.LocalSyncHelper
 import com.example.util.MotivationalQuotes
 import com.example.util.NotificationHelper
 import com.example.util.Quote
+import com.example.util.SyncTombstoneHelper
 import com.example.util.TranslationHelper
 import com.example.widget.ExamWidgetUpdater
 import kotlinx.coroutines.CompletableDeferred
@@ -155,6 +156,14 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isOnboarded = MutableStateFlow(prefs.isOnboarded)
     val isOnboarded: StateFlow<Boolean> = _isOnboarded.asStateFlow()
+
+    private val _privacyPolicyAccepted = MutableStateFlow(prefs.privacyPolicyAccepted)
+    val privacyPolicyAccepted: StateFlow<Boolean> = _privacyPolicyAccepted.asStateFlow()
+
+    fun acceptPrivacyPolicy() {
+        prefs.privacyPolicyAccepted = true
+        _privacyPolicyAccepted.value = true
+    }
 
     private val _themePalette = MutableStateFlow(prefs.appThemePalette)
     val themePalette: StateFlow<String> = _themePalette.asStateFlow()
@@ -365,6 +374,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
     private var lanDiscoveryJob: Job? = null
     private var lanSyncServerJob: Job? = null
     private var autoLanSyncJob: Job? = null
+    private var instantLanSyncJob: Job? = null
     private val _isAgendaEditing = MutableStateFlow(false)
     private val _isAppForeground = MutableStateFlow(true)
 
@@ -437,6 +447,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _todoTasks.value = TodoTaskHelper.decodeList(prefs.todoTasksJson)
         _weeklyPlans.value = WeeklyPlanHelper.decodeList(prefs.weeklyPlansJson)
         _isOnboarded.value = prefs.isOnboarded
+        _privacyPolicyAccepted.value = prefs.privacyPolicyAccepted
         _userLanguage.value = lang
         _isAmoledModeEnabled.value = prefs.isAmoledModeEnabled
         _selectedDashboardExamIndex.value = prefs.selectedDashboardExamIndex
@@ -553,6 +564,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _parentWeeklyStats.value = DashboardStats()
         _deviceUniqueCode.value = prefs.deviceUniqueCode
         _isOnboarded.value = false
+        _privacyPolicyAccepted.value = false
         _isAmoledModeEnabled.value = false
         _selectedDashboardExamIndex.value = 0
         _selectedDashboardExamTitle.value = ""
@@ -659,6 +671,43 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         AppActionLogger.logAction(getApplication(), "TUTORIAL", "seen=$clean")
     }
 
+    private fun todoTombstoneKey(t: TodoTask): String =
+        SyncTombstoneHelper.todoKey(t.dateKey, t.title, t.createdAt)
+
+    private fun planTombstoneKey(p: WeeklyPlanItem): String {
+        val startMin = p.startTime.split(":").let { parts ->
+            if (parts.size == 2) (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0) else 0
+        }
+        val title = listOf(p.examStage, p.subject, p.topic).filter { it.isNotBlank() }.joinToString(" ")
+        return SyncTombstoneHelper.planKey(p.dateKey, 0, startMin, title)
+    }
+
+    private fun sessionTombstoneKey(s: StudySession): String =
+        SyncTombstoneHelper.sessionKey(
+            startTimeMs = s.timestamp - (s.durationSeconds.coerceAtLeast(0L) * 1000L),
+            endTimeMs = s.timestamp,
+            title = s.subject
+        )
+
+    private fun timerTombstoneKey(t: CustomTimer): String =
+        SyncTombstoneHelper.timerKey(
+            name = t.title,
+            stage = "",
+            isPomodoro = false,
+            durationSeconds = t.targetTimestamp
+        )
+
+    private fun bookTombstoneKey(b: SavedBookEntry): String =
+        SyncTombstoneHelper.bookKey(b.bookName, b.subject, b.examStage)
+
+    private fun recordTombstone(key: String) {
+        prefs.syncTombstonesJson = SyncTombstoneHelper.record(prefs.syncTombstonesJson, key)
+    }
+
+    private fun clearTombstone(key: String) {
+        prefs.syncTombstonesJson = SyncTombstoneHelper.clearKey(prefs.syncTombstonesJson, key)
+    }
+
     fun addTodoTask(
         title: String,
         dateKey: String,
@@ -671,9 +720,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             _todoTasks.value = updated
             prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
             updated.firstOrNull { it.id !in prevIds }?.let { created ->
+                clearTombstone(todoTombstoneKey(created))
                 NotificationHelper.scheduleTodoReminder(getApplication(), created)
             }
             AppActionLogger.logAction(getApplication(), "TODO", "add")
+            scheduleInstantLanSync()
         }
     }
 
@@ -688,6 +739,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 NotificationHelper.scheduleTodoReminder(getApplication(), task)
             }
         }
+        scheduleInstantLanSync()
     }
 
     fun updateTodoTask(
@@ -701,37 +753,50 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _todoTasks.value = updated
         prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
         updated.firstOrNull { it.id == taskId }?.let { task ->
+            clearTombstone(todoTombstoneKey(task))
             NotificationHelper.scheduleTodoReminder(getApplication(), task)
         }
         AppActionLogger.logAction(getApplication(), "TODO", "edit")
+        scheduleInstantLanSync()
     }
 
     fun deleteTodoTask(taskId: String) {
+        _todoTasks.value.firstOrNull { it.id == taskId }?.let { removed ->
+            recordTombstone(todoTombstoneKey(removed))
+        }
         val updated = TodoTaskHelper.deleteTask(_todoTasks.value, taskId)
         _todoTasks.value = updated
         prefs.todoTasksJson = TodoTaskHelper.encodeList(updated)
         NotificationHelper.cancelTodoReminder(getApplication(), taskId)
         AppActionLogger.logAction(getApplication(), "TODO", "delete")
+        scheduleInstantLanSync()
     }
 
     fun upsertWeeklyPlanItem(item: WeeklyPlanItem) {
         val updated = WeeklyPlanHelper.upsertItem(_weeklyPlans.value, item)
         _weeklyPlans.value = updated
         prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
+        clearTombstone(planTombstoneKey(item))
         AppActionLogger.logAction(getApplication(), "WEEKLY_PLAN", "upsert")
+        scheduleInstantLanSync()
     }
 
     fun toggleWeeklyPlanItem(itemId: String) {
         val updated = WeeklyPlanHelper.toggleCompleted(_weeklyPlans.value, itemId)
         _weeklyPlans.value = updated
         prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
+        scheduleInstantLanSync()
     }
 
     fun deleteWeeklyPlanItem(itemId: String) {
+        _weeklyPlans.value.firstOrNull { it.id == itemId }?.let { removed ->
+            recordTombstone(planTombstoneKey(removed))
+        }
         val updated = WeeklyPlanHelper.deleteItem(_weeklyPlans.value, itemId)
         _weeklyPlans.value = updated
         prefs.weeklyPlansJson = WeeklyPlanHelper.encodeList(updated)
         AppActionLogger.logAction(getApplication(), "WEEKLY_PLAN", "delete")
+        scheduleInstantLanSync()
     }
 
     // ==========================================
@@ -760,9 +825,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         val cleanSubj = subject.trim()
         if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
         val stage = resolveBookStage(examStage, cleanSubj)
+        clearTombstone(SyncTombstoneHelper.bookKey(cleanBook, cleanSubj, stage))
         val updated = SavedBookHelper.upsertBook(_savedBooks.value, cleanBook, stage, cleanSubj, publisher = publisher)
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
+        scheduleInstantLanSync()
     }
 
     fun addBookToLibrary(bookNameInput: String, examStage: String, subject: String, publisher: String = "") {
@@ -770,10 +837,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         val cleanSubj = subject.trim()
         if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
         val stage = resolveBookStage(examStage, cleanSubj)
+        clearTombstone(SyncTombstoneHelper.bookKey(cleanBook, cleanSubj, stage))
         val updated = SavedBookHelper.upsertBook(_savedBooks.value, cleanBook, stage, cleanSubj, publisher = publisher)
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "add")
+        scheduleInstantLanSync()
     }
 
     fun updateBookInLibrary(
@@ -787,6 +856,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         val cleanSubj = newSubject.trim()
         if (cleanBook.isEmpty() || cleanSubj.isEmpty()) return
         val stage = resolveBookStage(newStage, cleanSubj)
+        val oldKey = bookTombstoneKey(oldEntry)
+        val newKey = SyncTombstoneHelper.bookKey(cleanBook, cleanSubj, stage)
+        if (oldKey != newKey) {
+            recordTombstone(oldKey)
+        }
+        clearTombstone(newKey)
         val updated = SavedBookHelper.replaceBook(
             existing = _savedBooks.value,
             oldEntry = oldEntry,
@@ -798,15 +873,18 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "edit")
+        scheduleInstantLanSync()
     }
 
     fun setIncludeBooksInSync(enabled: Boolean) {
         prefs.includeBooksInSync = enabled
         _includeBooksInSync.value = enabled
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "sync_books=$enabled")
+        scheduleInstantLanSync()
     }
 
     fun markBookCompleted(entry: SavedBookEntry) {
+        clearTombstone(bookTombstoneKey(entry))
         val updated = SavedBookHelper.markCompleted(_savedBooks.value, entry, System.currentTimeMillis())
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
@@ -828,12 +906,14 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
             ExamWidgetUpdater.updateAllWidgets(getApplication())
+            scheduleInstantLanSync()
         }
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "complete")
         _toastEvent.value = String.format(Locale.US, t("bookshelf_completed_toast_fmt"), fullTitle)
     }
 
     fun uncompleteBook(entry: SavedBookEntry) {
+        clearTombstone(bookTombstoneKey(entry))
         val updated = SavedBookHelper.uncompleteBook(_savedBooks.value, entry, System.currentTimeMillis())
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
@@ -842,13 +922,16 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "restore")
         _toastEvent.value = String.format(Locale.US, t("bookshelf_restored_toast_fmt"), entry.displayFullTitle())
+        scheduleInstantLanSync()
     }
 
     fun deleteBookFromLibrary(entry: SavedBookEntry) {
+        recordTombstone(bookTombstoneKey(entry))
         val updated = SavedBookHelper.deleteBook(_savedBooks.value, entry)
         _savedBooks.value = updated
         prefs.savedBooksJson = SavedBookHelper.encodeList(updated)
         AppActionLogger.logAction(getApplication(), "BOOKSHELF", "delete")
+        scheduleInstantLanSync()
     }
 
     fun mergeBooks(source: SavedBookEntry, target: SavedBookEntry) {
@@ -860,6 +943,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             source.displayFullTitle().trim().lowercase(tr)
         ).filter { it.isNotEmpty() }.toSet()
 
+        recordTombstone(bookTombstoneKey(source))
+        clearTombstone(bookTombstoneKey(target))
         val updatedBooks = SavedBookHelper.mergeBooks(_savedBooks.value, source, target)
         _savedBooks.value = updatedBooks
         prefs.savedBooksJson = SavedBookHelper.encodeList(updatedBooks)
@@ -872,6 +957,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 ExamWidgetUpdater.updateAllWidgets(getApplication())
                 AppActionLogger.logAction(getApplication(), "BOOKSHELF", "merge rewritten=$rewritten")
+                scheduleInstantLanSync()
                 withContext(Dispatchers.Main) {
                     _toastEvent.value = String.format(
                         Locale.US,
@@ -1129,6 +1215,35 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    fun scheduleInstantLanSync() {
+        if (!prefs.hasCompletedLanSyncOnce && _savedTransferDevices.value.isEmpty()) return
+        if (!_isAppForeground.value || _savedTransferDevices.value.isEmpty()) return
+        if (!isIdleForAutoLanSync()) return
+        instantLanSyncJob?.cancel()
+        instantLanSyncJob = viewModelScope.launch {
+            delay(1_500L)
+            val appCtx = getApplication<Application>()
+            if (!_isAppForeground.value || !isIdleForAutoLanSync() || !LocalSyncHelper.isConnectedToWifi(appCtx)) {
+                return@launch
+            }
+            val peers = _savedTransferDevices.value.filter { it.ip.isNotBlank() && it.ip != "127.0.0.1" }
+            var anySynced = false
+            for (peer in peers) {
+                if (!_isAppForeground.value || !isIdleForAutoLanSync()) break
+                val ok = LocalSyncHelper.trySilentAutoSyncWithSavedPeer(
+                    context = appCtx,
+                    hostIp = peer.ip,
+                    port = peer.port
+                )
+                if (ok) anySynced = true
+            }
+            if (anySynced) {
+                refreshPreferencesState()
+                ExamWidgetUpdater.updateAllWidgets(appCtx)
+            }
+        }
+    }
+
     fun evaluateAutoLanSyncState() {
         val eligible = _isAppForeground.value &&
             _savedTransferDevices.value.isNotEmpty() &&
@@ -1139,7 +1254,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (autoLanSyncJob?.isActive == true) return
         autoLanSyncJob = viewModelScope.launch {
-            delay(4_000L)
+            delay(2_500L)
             while (_isAppForeground.value && _savedTransferDevices.value.isNotEmpty() && isIdleForAutoLanSync()) {
                 val appCtx = getApplication<Application>()
                 if (LocalSyncHelper.isConnectedToWifi(appCtx)) {
@@ -1159,12 +1274,14 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                         ExamWidgetUpdater.updateAllWidgets(appCtx)
                     }
                 }
-                delay(90_000L)
+                delay(30_000L)
             }
         }
     }
 
     private fun stopIdleAutoLanSyncLoop() {
+        instantLanSyncJob?.cancel()
+        instantLanSyncJob = null
         autoLanSyncJob?.cancel()
         autoLanSyncJob = null
     }
@@ -1637,17 +1754,22 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addCustomTimer(title: String, targetTimestamp: Long) {
         viewModelScope.launch {
-            repository.insertCustomTimer(CustomTimer(title = title, targetTimestamp = targetTimestamp))
+            val timer = CustomTimer(title = title, targetTimestamp = targetTimestamp)
+            clearTombstone(timerTombstoneKey(timer))
+            repository.insertCustomTimer(timer)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "CUSTOM_TIMER", "add")
+            scheduleInstantLanSync()
         }
     }
 
     fun deleteCustomTimer(timer: CustomTimer) {
         viewModelScope.launch {
+            recordTombstone(timerTombstoneKey(timer))
             repository.deleteCustomTimer(timer)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "CUSTOM_TIMER", "delete")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2413,6 +2535,15 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
+    val todayDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes, _currentDayKey) { sessions, notes, _ ->
+        StudyStatsCalculator.computeToday(
+            sessions = sessions,
+            notes = notes
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
+
     val weeklyDashboardStats: StateFlow<DashboardStats> = combine(allSessions, allNotes, _currentDayKey) { sessions, notes, _ ->
         StudyStatsCalculator.computeWeekly(
             sessions = sessions,
@@ -2474,6 +2605,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveNoteForDate(dateStr: String, text: String, mood: String = "") {
         viewModelScope.launch {
+            clearTombstone(SyncTombstoneHelper.noteKey(dateStr))
             repository.saveNote(
                 dateStr = dateStr,
                 text = text,
@@ -2483,6 +2615,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             )
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             _toastEvent.value = t("toast_note_saved")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2500,11 +2633,13 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             prefs.lastManualAgendaSaveDateStr = todayStr
         }
         viewModelScope.launch {
+            clearTombstone(SyncTombstoneHelper.noteKey(dateStr))
             var updatedBooks = _savedBooks.value
             var booksChanged = false
             subjectBullets.forEach { b ->
                 if (b.sourceBook.isNotBlank() && b.subject.isNotBlank()) {
                     val stage = resolveBookStage(b.examStage, b.subject)
+                    clearTombstone(SyncTombstoneHelper.bookKey(b.sourceBook, b.subject, stage))
                     updatedBooks = SavedBookHelper.upsertBook(updatedBooks, b.sourceBook, stage, b.subject)
                     booksChanged = true
                 }
@@ -2526,6 +2661,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             if (showToast) {
                 _toastEvent.value = if (isBulletAutoSave) t("agenda_auto_saved_toast") else t("agenda_saved_toast")
             }
+            scheduleInstantLanSync()
         }
     }
 
@@ -2534,9 +2670,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             prefs.lastManualAgendaSaveDateStr = ""
         }
         viewModelScope.launch {
+            recordTombstone(SyncTombstoneHelper.noteKey(note.dateStr))
             repository.deleteNote(note)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "AGENDA", "delete")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2556,6 +2694,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 updatedBullet = updatedBullet,
                 targetDateStr = targetDateStr
             )
+            clearTombstone(SyncTombstoneHelper.noteKey(targetDateStr))
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(
                 getApplication(),
@@ -2567,16 +2706,20 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 t("agenda_record_updated_toast")
             }
+            scheduleInstantLanSync()
         }
     }
 
     fun moveEntireAgendaDay(sourceDateStr: String, targetDateStr: String) {
         if (sourceDateStr == targetDateStr) return
         viewModelScope.launch {
+            recordTombstone(SyncTombstoneHelper.noteKey(sourceDateStr))
+            clearTombstone(SyncTombstoneHelper.noteKey(targetDateStr))
             repository.moveEntireDayToDate(sourceDateStr, targetDateStr)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "AGENDA", "move_day")
             _toastEvent.value = t("agenda_move_success_toast")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2591,10 +2734,12 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             prefs.lastManualAgendaSaveDateStr = todayStr
         }
         viewModelScope.launch {
+            clearTombstone(SyncTombstoneHelper.noteKey(dateStr))
             repository.updateDayNoteAndDuration(dateStr, studyDurationMinutes, noteText, mood)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             AppActionLogger.logAction(getApplication(), "AGENDA", "edit_day")
             _toastEvent.value = t("agenda_record_updated_toast")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2613,9 +2758,11 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 dateFormatted = dateStr,
                 timestamp = System.currentTimeMillis()
             )
+            clearTombstone(sessionTombstoneKey(session))
             repository.insertSession(session)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
             _toastEvent.value = t("toast_past_session_added")
+            scheduleInstantLanSync()
         }
     }
 
@@ -2654,8 +2801,10 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSession(session: StudySession) {
         viewModelScope.launch {
+            recordTombstone(sessionTombstoneKey(session))
             repository.deleteSession(session)
             ExamWidgetUpdater.updateAllWidgets(getApplication())
+            scheduleInstantLanSync()
         }
     }
 
@@ -2670,6 +2819,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             _userTrack.value = "Sayısal"
             _examTarget.value = "YKS"
             _isOnboarded.value = false
+            _privacyPolicyAccepted.value = false
             _selectedDashboardExamIndex.value = 0
             _selectedDashboardExamTitle.value = ""
             _selectedTimerHubTab.value = 0

@@ -549,23 +549,7 @@ fun TodoScreen(
                         }
                     }
 
-                    if (tasksForDay.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 58.dp, end = 20.dp, top = 28.dp),
-                            contentAlignment = Alignment.TopStart
-                        ) {
-                            Text(
-                                text = TranslationHelper.getTranslation("todo_empty_hint", lang),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    lineHeight = 26.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
+                    if (tasksForDay.isNotEmpty()) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 0.dp, bottom = 24.dp)

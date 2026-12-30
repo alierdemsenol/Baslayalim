@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.CheckCircle
@@ -77,6 +79,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -101,6 +104,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.SavedBookEntry
 import com.example.data.model.SavedBookHelper
 import com.example.data.model.StudyStatsCalculator
+import com.example.data.model.SubjectComparisonStat
 import com.example.ui.viewmodel.StudyViewModel
 import com.example.util.AppHapticTone
 import com.example.util.StudyPdfReportData
@@ -112,7 +116,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class StatsPeriod { WEEK, MONTH, ALL }
+private enum class StatsPeriod { TODAY, WEEK, MONTH, ALL }
 
 @Composable
 fun StatisticsScreen(
@@ -129,6 +133,7 @@ fun StatisticsScreen(
     val allSessions by viewModel.allSessions.collectAsStateWithLifecycle()
     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
     val savedBooks by viewModel.savedBooks.collectAsStateWithLifecycle()
+    val todayStats by viewModel.todayDashboardStats.collectAsStateWithLifecycle()
     val allTimeStats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyDashboardStats.collectAsStateWithLifecycle()
     val monthlyStats by viewModel.monthlyDashboardStats.collectAsStateWithLifecycle()
@@ -138,7 +143,8 @@ fun StatisticsScreen(
         savedBooks.filter { it.isCompleted }.sortedByDescending { it.completedAt }
     }
 
-    var selectedPeriod by remember { mutableStateOf(StatsPeriod.ALL) }
+    var selectedPeriod by remember { mutableStateOf(StatsPeriod.TODAY) }
+    var isPeriodDropdownOpen by remember { mutableStateOf(false) }
     var showStatsMenu by remember { mutableStateOf(false) }
     var showAddPastSessionDialog by remember { mutableStateOf(false) }
     var showPdfExportDialog by remember { mutableStateOf(false) }
@@ -150,13 +156,23 @@ fun StatisticsScreen(
     var expandedCompletedBookKey by remember { mutableStateOf<String?>(null) }
 
     val activeStats = when (selectedPeriod) {
+        StatsPeriod.TODAY -> todayStats
         StatsPeriod.WEEK -> weeklyStats
         StatsPeriod.MONTH -> monthlyStats
         StatsPeriod.ALL -> allTimeStats
     }
 
+    val activeComparison = remember(selectedPeriod, allSessions, allNotes) {
+        StudyStatsCalculator.computeComparison(
+            periodKey = selectedPeriod.name,
+            sessions = allSessions,
+            notes = allNotes
+        )
+    }
+
     val activeDateKeys = remember(selectedPeriod) {
         when (selectedPeriod) {
+            StatsPeriod.TODAY -> StudyStatsCalculator.todayDateRangeKeys()
             StatsPeriod.WEEK -> StudyStatsCalculator.currentWeekDateRangeKeys()
             StatsPeriod.MONTH -> StudyStatsCalculator.currentMonthDateRangeKeys()
             StatsPeriod.ALL -> null
@@ -183,6 +199,13 @@ fun StatisticsScreen(
         }
     }
 
+    fun periodLabel(period: StatsPeriod): String = when (period) {
+        StatsPeriod.TODAY -> TranslationHelper.getTranslation("stats_period_today", lang)
+        StatsPeriod.WEEK -> TranslationHelper.getTranslation("stats_period_week", lang)
+        StatsPeriod.MONTH -> TranslationHelper.getTranslation("stats_period_month", lang)
+        StatsPeriod.ALL -> TranslationHelper.getTranslation("stats_period_all", lang)
+    }
+
     val buildPdfData = {
         StudyPdfReportData(
             userName = userName,
@@ -191,7 +214,9 @@ fun StatisticsScreen(
             lang = lang,
             stats = activeStats,
             sessions = periodSessions,
-            notes = periodNotes
+            notes = periodNotes,
+            periodTitle = "${TranslationHelper.getTranslation("stats_detailed_title", lang)} — ${periodLabel(selectedPeriod)}",
+            comparison = activeComparison
         )
     }
 
@@ -232,6 +257,12 @@ fun StatisticsScreen(
         }
     }
 
+    fun formatDelta(diff: Int, unit: String): String = when {
+        diff > 0 -> "+$diff $unit"
+        diff < 0 -> "$diff $unit"
+        else -> TranslationHelper.getTranslation("stats_cmp_equal", lang)
+    }
+
     val totalPomodoros = remember(periodSessions) {
         periodSessions.filter { it.sessionType == "POMODORO" }.sumOf { it.blocksCompleted }
     }
@@ -255,6 +286,14 @@ fun StatisticsScreen(
         }
     }
 
+    val filteredSubjectDeltas = remember(activeComparison.subjectDeltas, selectedStageFilter) {
+        if (selectedStageFilter == "ALL") {
+            activeComparison.subjectDeltas
+        } else {
+            activeComparison.subjectDeltas.filter { it.examStage == selectedStageFilter }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -267,9 +306,9 @@ fun StatisticsScreen(
                 .widthIn(max = 680.dp)
                 .testTag("detailed_statistics_screen"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header
+            // 1. Header
             item(key = "stats_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -293,35 +332,13 @@ fun StatisticsScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
-                        Column {
-                            Text(
-                                text = TranslationHelper.getTranslation("stats_detailed_title", lang),
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val periodBadgeText = when (selectedPeriod) {
-                                StatsPeriod.WEEK -> TranslationHelper.getTranslation("stats_period_week", lang)
-                                StatsPeriod.MONTH -> TranslationHelper.getTranslation("stats_period_month", lang)
-                                StatsPeriod.ALL -> TranslationHelper.getTranslation("stats_period_all", lang)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = periodBadgeText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_detailed_title", lang),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Box {
@@ -365,52 +382,124 @@ fun StatisticsScreen(
                 }
             }
 
-            // 3-Way Period Selector (Bu Hafta / Bu Ay / Tüm Zamanlar)
-            item(key = "stats_period_selector") {
+            // 1b. Collapsible Period Dropdown (Bugün -> Bu Hafta -> Bu Ay -> Tümü)
+            item(key = "stats_period_dropdown") {
                 val periodItems = listOf(
-                    StatsPeriod.WEEK to TranslationHelper.getTranslation("stats_period_week", lang),
-                    StatsPeriod.MONTH to TranslationHelper.getTranslation("stats_period_month", lang),
-                    StatsPeriod.ALL to TranslationHelper.getTranslation("stats_period_all", lang)
+                    StatsPeriod.TODAY,
+                    StatsPeriod.WEEK,
+                    StatsPeriod.MONTH,
+                    StatsPeriod.ALL
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("stats_period_selector_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    periodItems.forEach { (period, label) ->
-                        val isSel = selectedPeriod == period
-                        Box(
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        onClick = {
+                            performAppHaptic(view, AppHapticTone.SUBTLE_TICK)
+                            isPeriodDropdownOpen = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("stats_period_dropdown_btn")
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSel) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable {
-                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
-                                    selectedPeriod = period
-                                }
-                                .padding(horizontal = 8.dp)
-                                .testTag("stats_period_${period.name}"),
-                            contentAlignment = Alignment.Center
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isSel) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = periodLabel(selectedPeriod),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = if (isPeriodDropdownOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = TranslationHelper.getTranslation("stats_period_dropdown_cd", lang),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = isPeriodDropdownOpen,
+                        onDismissRequest = { isPeriodDropdownOpen = false },
+                        modifier = Modifier.fillMaxWidth(0.88f)
+                    ) {
+                        periodItems.forEach { period ->
+                            val isSel = selectedPeriod == period
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = periodLabel(period),
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                trailingIcon = if (isSel) {
+                                    { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) }
+                                } else null,
+                                onClick = {
+                                    performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                    selectedPeriod = period
+                                    isPeriodDropdownOpen = false
+                                },
+                                modifier = Modifier.testTag("stats_period_${period.name}")
                             )
                         }
                     }
                 }
             }
 
-            // Primary KPI Cards
+            // 1c. Classic Stage Filter Chips directly underneath the dropdown
+            if (examTarget == "YKS" || activeStats.stageStats.isNotEmpty()) {
+                item(key = "stats_stage_filter_chips") {
+                    val stageOptions = remember(userTrack, lang) {
+                        val second = if (userTrack.equals("Dil", ignoreCase = true)) "YDT" else "AYT"
+                        listOf(
+                            "ALL" to TranslationHelper.getTranslation("stats_filter_all", lang),
+                            "TYT" to "TYT",
+                            second to second,
+                            "GENEL" to TranslationHelper.getTranslation("stage_general", lang)
+                        )
+                    }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(stageOptions, key = { it.first }) { (code, label) ->
+                            val isSel = selectedStageFilter == code
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isSel) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable {
+                                        performAppHaptic(view, AppHapticTone.KEY_TAP)
+                                        selectedStageFilter = code
+                                    }
+                                    .padding(horizontal = 16.dp)
+                                    .testTag("stats_stage_filter_$code"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isSel) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Test Çözümü & Harcanan Süreler (Primary KPIs + Total Questions)
             item(key = "stats_kpi_row_1") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -446,48 +535,44 @@ fun StatisticsScreen(
                     }
 
                     Card(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stats_total_questions_card"),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = Icons.Filled.Quiz,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
+                                tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "$totalPomodoros ${TranslationHelper.getTranslation("badge_pomodoro", lang)}",
+                                text = "${activeStats.totalQuestionsSolved}",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "${activeStats.activeDaysCount} ${TranslationHelper.getTranslation("stats_active_days", lang)}",
+                                text = TranslationHelper.getTranslation("stats_total_questions", lang),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
                 }
             }
 
-            // Secondary KPIs (Daily Average, Tests, Reviewed Topics, Denemes)
             item(key = "stats_kpi_row_2") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DetailMiniStatBox(
-                            label = TranslationHelper.getTranslation("stats_avg_daily", lang),
-                            value = formatMinutes(activeStats.averageDailyMinutes),
-                            modifier = Modifier.weight(1f)
-                        )
                         DetailMiniStatBox(
                             label = TranslationHelper.getTranslation("stats_total_tests", lang),
                             value = "${activeStats.totalTestsSolved}",
@@ -503,22 +588,47 @@ fun StatisticsScreen(
                             value = "${activeStats.totalDenemesSolved}",
                             modifier = Modifier.weight(1f)
                         )
+                        DetailMiniStatBox(
+                            label = TranslationHelper.getTranslation("badge_pomodoro", lang),
+                            value = "$totalPomodoros",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = TranslationHelper.getTranslation("stats_avg_zero_hint", lang),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (selectedPeriod != StatsPeriod.TODAY) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DetailMiniStatBox(
+                                label = TranslationHelper.getTranslation("stats_avg_daily", lang),
+                                value = formatMinutes(activeStats.averageDailyMinutes),
+                                modifier = Modifier.weight(1f)
+                            )
+                            DetailMiniStatBox(
+                                label = TranslationHelper.getTranslation("stats_active_days", lang),
+                                value = "${activeStats.activeDaysCount}",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_avg_zero_hint", lang),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
-            // Peak & Top Highlights Card
-            item(key = "stats_highlights_card") {
+            // 3. Karşılaştırma & İlerleme
+            item(key = "stats_comparison_card") {
+                val testUnit = TranslationHelper.getTranslation("agenda_test_unit", lang)
+                val qUnit = if (lang == "TR") "Soru" else "Q"
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("stats_highlights_card"),
+                        .testTag("stats_comparison_card"),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
@@ -528,57 +638,98 @@ fun StatisticsScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Filled.EmojiEvents,
+                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = TranslationHelper.getTranslation("stats_highlights_title", lang),
+                                text = TranslationHelper.getTranslation("stats_cmp_title", lang),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-
-                        val noneText = TranslationHelper.getTranslation("stats_record_none", lang)
-                        val bestDayValue = if (activeStats.bestDayMinutes > 0 && activeStats.bestDayDateStr.isNotBlank()) {
-                            "${formatMinutes(activeStats.bestDayMinutes)} (${activeStats.bestDayDateStr})"
-                        } else noneText
-
-                        val topTime = activeStats.topSubjectByTime
-                        val topTimeValue = if (topTime != null && topTime.totalSeconds > 0L) {
-                            val stagePrefix = if (topTime.examStage.isNotBlank() && topTime.examStage != "GENEL") "${topTime.examStage} " else ""
-                            "$stagePrefix${TranslationHelper.localizeSubject(topTime.subject, lang, userTrack)} • ${formatMinutes((topTime.totalSeconds / 60L).toInt().coerceAtLeast(1))}"
-                        } else noneText
-
-                        val topTests = activeStats.topSubjectByTests
-                        val topTestsValue = if (topTests != null && topTests.totalTests > 0) {
-                            val stagePrefix = if (topTests.examStage.isNotBlank() && topTests.examStage != "GENEL") "${topTests.examStage} " else ""
-                            "$stagePrefix${TranslationHelper.localizeSubject(topTests.subject, lang, userTrack)} • ${topTests.totalTests} ${TranslationHelper.getTranslation("agenda_test_unit", lang)}"
-                        } else noneText
-
-                        HighlightMetricRow(
-                            label = TranslationHelper.getTranslation("stats_best_day", lang),
-                            value = bestDayValue,
-                            tag = "stats_best_day_row"
+                        Text(
+                            text = TranslationHelper.getTranslation("stats_cmp_motivation", lang),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
                         )
-                        HighlightMetricRow(
-                            label = TranslationHelper.getTranslation("stats_longest_subject", lang),
-                            value = topTimeValue,
-                            tag = "stats_longest_subject_row"
-                        )
-                        HighlightMetricRow(
-                            label = TranslationHelper.getTranslation("stats_most_tests_subject", lang),
-                            value = topTestsValue,
-                            tag = "stats_most_tests_row"
-                        )
+
+                        if (activeComparison.periodKey != "ALL") {
+                            val hasPrev = activeComparison.referenceMinutes > 0 ||
+                                activeComparison.referenceTests > 0 ||
+                                activeComparison.referenceQuestions > 0
+                            val refLabel = TranslationHelper.getTranslation(activeComparison.primaryLabelKey, lang)
+                            if (hasPrev) {
+                                val minDiff = activeComparison.currentMinutes - activeComparison.referenceMinutes
+                                val testDiff = activeComparison.currentTests - activeComparison.referenceTests
+                                val qDiff = activeComparison.currentQuestions - activeComparison.referenceQuestions
+                                HighlightMetricRow(
+                                    label = refLabel,
+                                    value = "${formatDelta(minDiff, minS)} • ${formatDelta(testDiff, testUnit)} • ${formatDelta(qDiff, qUnit)}",
+                                    tag = "stats_cmp_primary_row"
+                                )
+                            } else {
+                                Text(
+                                    text = "$refLabel: ${TranslationHelper.getTranslation("stats_cmp_no_prev", lang)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (activeComparison.periodKey == "TODAY" &&
+                            (activeComparison.weeklyDailyAvgMinutes > 0 || activeComparison.weeklyDailyAvgTests > 0 || activeComparison.weeklyDailyAvgQuestions > 0)
+                        ) {
+                            HighlightMetricRow(
+                                label = TranslationHelper.getTranslation("stats_cmp_vs_week_avg", lang),
+                                value = "${formatMinutes(activeComparison.weeklyDailyAvgMinutes)} • ${activeComparison.weeklyDailyAvgTests} $testUnit • ${activeComparison.weeklyDailyAvgQuestions} $qUnit",
+                                tag = "stats_cmp_week_avg_row"
+                            )
+                        }
+
+                        if (activeComparison.bestDayMinutes > 0 && activeComparison.bestDayDateStr.isNotBlank()) {
+                            HighlightMetricRow(
+                                label = TranslationHelper.getTranslation("stats_cmp_best_day", lang),
+                                value = "${formatMinutes(activeComparison.bestDayMinutes)} • ${activeComparison.bestDayQuestions} $qUnit (${activeComparison.bestDayDateStr})",
+                                tag = "stats_cmp_best_day_row"
+                            )
+                        }
+
+                        if (activeComparison.bestWeekMinutes > 0 && activeComparison.bestWeekLabel.isNotBlank() &&
+                            (selectedPeriod == StatsPeriod.WEEK || selectedPeriod == StatsPeriod.ALL)
+                        ) {
+                            HighlightMetricRow(
+                                label = TranslationHelper.getTranslation("stats_cmp_best_week", lang),
+                                value = "${formatMinutes(activeComparison.bestWeekMinutes)} • ${activeComparison.bestWeekQuestions} $qUnit",
+                                tag = "stats_cmp_best_week_row"
+                            )
+                        }
+
+                        if (filteredSubjectDeltas.isNotEmpty() && selectedPeriod != StatsPeriod.ALL) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_cmp_subject_title", lang),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            filteredSubjectDeltas.take(5).forEach { delta ->
+                                SubjectDeltaRow(
+                                    delta = delta,
+                                    lang = lang,
+                                    userTrack = userTrack,
+                                    minS = minS,
+                                    testUnit = testUnit
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // TYT / AYT / YDT Stage Breakdown Card & Filter Chips
-            if (examTarget == "YKS" || activeStats.stageStats.isNotEmpty()) {
+            // 4a. Stage Summary Breakdown (TYT / AYT / YDT / Genel)
+            if (activeStats.stageStats.isNotEmpty()) {
                 item(key = "stats_stage_breakdown_card") {
                     Card(
                         modifier = Modifier
@@ -595,91 +746,51 @@ fun StatisticsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(10.dp))
-
-                            val stageOptions = remember(userTrack, lang) {
-                                val second = if (userTrack.equals("Dil", ignoreCase = true)) "YDT" else "AYT"
-                                listOf(
-                                    "ALL" to TranslationHelper.getTranslation("stats_filter_all", lang),
-                                    "TYT" to "TYT",
-                                    second to second,
-                                    "GENEL" to TranslationHelper.getTranslation("stage_general", lang)
-                                )
-                            }
-
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(stageOptions, key = { it.first }) { (code, label) ->
-                                    val isSel = selectedStageFilter == code
+                            activeStats.stageStats.forEach { st ->
+                                val stLabel = if (st.stage == "GENEL") TranslationHelper.getTranslation("stage_general", lang) else st.stage
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(
-                                                if (isSel) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceVariant
-                                            )
-                                            .clickable {
-                                                performAppHaptic(view, AppHapticTone.KEY_TAP)
-                                                selectedStageFilter = code
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                                            .testTag("stats_stage_filter_$code")
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (activeStats.stageStats.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                activeStats.stageStats.forEach { st ->
-                                    val stLabel = if (st.stage == "GENEL") TranslationHelper.getTranslation("stage_general", lang) else st.stage
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    when (st.stage) {
-                                                        "TYT" -> MaterialTheme.colorScheme.primaryContainer
-                                                        "AYT", "YDT" -> MaterialTheme.colorScheme.tertiaryContainer
-                                                        else -> MaterialTheme.colorScheme.secondaryContainer
-                                                    }
-                                                )
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = stLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = when (st.stage) {
-                                                    "TYT" -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                    "AYT", "YDT" -> MaterialTheme.colorScheme.onTertiaryContainer
-                                                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                when (st.stage) {
+                                                    "TYT" -> MaterialTheme.colorScheme.primaryContainer
+                                                    "AYT", "YDT" -> MaterialTheme.colorScheme.tertiaryContainer
+                                                    else -> MaterialTheme.colorScheme.secondaryContainer
                                                 }
                                             )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
                                         Text(
-                                            text = formatMinutes(st.totalMinutes),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "${st.testsSolved} ${TranslationHelper.getTranslation("agenda_test_unit", lang)} • ${st.topicsReviewed} ${TranslationHelper.getTranslation("agenda_type_review", lang)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = stLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = when (st.stage) {
+                                                "TYT" -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                "AYT", "YDT" -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                else -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            }
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = formatMinutes(st.totalMinutes),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${st.testsSolved} ${TranslationHelper.getTranslation("agenda_test_unit", lang)} • ${st.topicsReviewed} ${TranslationHelper.getTranslation("agenda_type_review", lang)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
@@ -687,7 +798,7 @@ fun StatisticsScreen(
                 }
             }
 
-            // Subject Time Distribution Card
+            // 4b. Subject Time Distribution Card
             item(key = "stats_subject_time_card") {
                 Card(
                     modifier = Modifier
@@ -796,7 +907,7 @@ fun StatisticsScreen(
                 }
             }
 
-            // All-Time Question Practice by Subject Card (TYT/AYT separated)
+            // 4c. Question Practice by Subject Card
             item(key = "stats_subject_practice_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -904,7 +1015,71 @@ fun StatisticsScreen(
                 }
             }
 
-            // Completed Books Card (Student only)
+            // 5. Rekorlar (moved lower below breakdowns)
+            item(key = "stats_highlights_card") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("stats_highlights_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.EmojiEvents,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = TranslationHelper.getTranslation("stats_highlights_title", lang),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        val noneText = TranslationHelper.getTranslation("stats_record_none", lang)
+                        val bestDayValue = if (activeStats.bestDayMinutes > 0 && activeStats.bestDayDateStr.isNotBlank()) {
+                            "${formatMinutes(activeStats.bestDayMinutes)} (${activeStats.bestDayDateStr})"
+                        } else noneText
+
+                        val topTime = activeStats.topSubjectByTime
+                        val topTimeValue = if (topTime != null && topTime.totalSeconds > 0L) {
+                            val stagePrefix = if (topTime.examStage.isNotBlank() && topTime.examStage != "GENEL") "${topTime.examStage} " else ""
+                            "$stagePrefix${TranslationHelper.localizeSubject(topTime.subject, lang, userTrack)} • ${formatMinutes((topTime.totalSeconds / 60L).toInt().coerceAtLeast(1))}"
+                        } else noneText
+
+                        val topTests = activeStats.topSubjectByTests
+                        val topTestsValue = if (topTests != null && topTests.totalTests > 0) {
+                            val stagePrefix = if (topTests.examStage.isNotBlank() && topTests.examStage != "GENEL") "${topTests.examStage} " else ""
+                            "$stagePrefix${TranslationHelper.localizeSubject(topTests.subject, lang, userTrack)} • ${topTests.totalTests} ${TranslationHelper.getTranslation("agenda_test_unit", lang)}"
+                        } else noneText
+
+                        HighlightMetricRow(
+                            label = TranslationHelper.getTranslation("stats_best_day", lang),
+                            value = bestDayValue,
+                            tag = "stats_best_day_row"
+                        )
+                        HighlightMetricRow(
+                            label = TranslationHelper.getTranslation("stats_longest_subject", lang),
+                            value = topTimeValue,
+                            tag = "stats_longest_subject_row"
+                        )
+                        HighlightMetricRow(
+                            label = TranslationHelper.getTranslation("stats_most_tests_subject", lang),
+                            value = topTestsValue,
+                            tag = "stats_most_tests_row"
+                        )
+                    }
+                }
+            }
+
+            // 6. Bitirilen Kitaplar (v0.1.2 dates & 3-dot menu preserved)
             item(key = "stats_completed_books_card") {
                 Card(
                     modifier = Modifier
@@ -1074,7 +1249,7 @@ fun StatisticsScreen(
                 }
             }
 
-            // Recent Sessions History Collapsible Header (collapsed by default)
+            // 7. Oturum Geçmişleri (collapsed by default)
             item(key = "stats_sessions_header") {
                 Card(
                     modifier = Modifier
@@ -1103,7 +1278,7 @@ fun StatisticsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${TranslationHelper.getTranslation("stats_session_history", lang)} (${periodSessions.size})",
+                                text = "${TranslationHelper.getTranslation("stats_sessions_title", lang)} (${periodSessions.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1111,7 +1286,7 @@ fun StatisticsScreen(
                         }
                         Icon(
                             imageVector = if (isSessionsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = TranslationHelper.getTranslation("stats_session_history", lang),
+                            contentDescription = TranslationHelper.getTranslation("stats_sessions_title", lang),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1184,7 +1359,10 @@ fun StatisticsScreen(
                                     )
                                 }
 
-                                IconButton(onClick = { viewModel.deleteSession(session) }) {
+                                IconButton(
+                                    onClick = { viewModel.deleteSession(session) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = TranslationHelper.getTranslation("delete", lang),
@@ -1197,7 +1375,7 @@ fun StatisticsScreen(
                 }
             }
 
-            // Daily Notes Collapsible Header ("Gün Sonu Notları")
+            // 8. Gün Sonları (collapsed by default — at the very bottom)
             item(key = "stats_notes_header") {
                 Card(
                     modifier = Modifier
@@ -1219,14 +1397,14 @@ fun StatisticsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${TranslationHelper.getTranslation("stats_notes_title", lang)} (${periodNotes.size})",
+                            text = "${TranslationHelper.getTranslation("stats_notes_section_title", lang)} (${periodNotes.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Icon(
                             imageVector = if (isNotesExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = TranslationHelper.getTranslation("stats_notes_title", lang),
+                            contentDescription = TranslationHelper.getTranslation("stats_notes_section_title", lang),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1282,7 +1460,10 @@ fun StatisticsScreen(
                                     }
                                 }
 
-                                IconButton(onClick = { viewModel.deleteNote(note) }) {
+                                IconButton(
+                                    onClick = { viewModel.deleteNote(note) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = TranslationHelper.getTranslation("delete", lang),
@@ -1372,7 +1553,6 @@ fun StatisticsScreen(
     if (showAddPastSessionDialog) {
         var subjectInput by remember { mutableStateOf("Matematik") }
         var durationInput by remember { mutableStateOf("30") }
-        val context = LocalContext.current
         val todayStr = remember {
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
         }
@@ -1508,6 +1688,45 @@ fun StatisticsScreen(
 }
 
 @Composable
+private fun SubjectDeltaRow(
+    delta: SubjectComparisonStat,
+    lang: String,
+    userTrack: String,
+    minS: String,
+    testUnit: String
+) {
+    val diffMin = delta.currentMinutes - delta.previousMinutes
+    val diffTest = delta.currentTests - delta.previousTests
+    val stagePrefix = if (delta.examStage.isNotBlank() && delta.examStage != "GENEL") "${delta.examStage} " else ""
+    val minPart = if (diffMin >= 0) "+$diffMin $minS" else "$diffMin $minS"
+    val testPart = if (diffTest != 0) " • ${if (diffTest > 0) "+$diffTest" else "$diffTest"} $testUnit" else ""
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$stagePrefix${TranslationHelper.localizeSubject(delta.subject, lang, userTrack)}",
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "$minPart$testPart",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (diffMin > 0 || diffTest > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun HighlightMetricRow(
     label: String,
     value: String,
@@ -1527,8 +1746,8 @@ private fun HighlightMetricRow(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.45f),
-            maxLines = 1,
+            modifier = Modifier.weight(0.42f),
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -1536,7 +1755,7 @@ private fun HighlightMetricRow(
             text = value,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(0.55f),
+            modifier = Modifier.weight(0.58f),
             textAlign = TextAlign.End,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

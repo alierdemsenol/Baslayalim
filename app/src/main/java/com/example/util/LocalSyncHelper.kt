@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.io.PrintWriter
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -372,8 +373,8 @@ object LocalSyncHelper {
 
                 clientSocket.soTimeout = 15000
                 try {
-                    val reader = BufferedReader(InputStreamReader(clientSocket.inputStream))
-                    val writer = PrintWriter(clientSocket.outputStream, true)
+                    val reader = BufferedReader(InputStreamReader(clientSocket.inputStream, Charsets.UTF_8))
+                    val writer = PrintWriter(OutputStreamWriter(clientSocket.outputStream, Charsets.UTF_8), true)
                     val header = reader.readLine()?.trim() ?: ""
 
                     val senderIp = clientSocket.inetAddress?.hostAddress ?: "unknown"
@@ -485,6 +486,7 @@ object LocalSyncHelper {
                                 writer.print(hostJson)
                                 writer.flush()
 
+                                UserPreferences(context).hasCompletedLanSyncOnce = true
                                 AppActionLogger.logAction(context, "SYNC", "server_sync_complete notes=${hostNotes.size}")
                                 emitStatus(
                                     onStatus,
@@ -597,8 +599,8 @@ object LocalSyncHelper {
             socket.connect(InetSocketAddress(hostIp, port), 1500)
             socket.soTimeout = 8000
 
-            val reader = BufferedReader(InputStreamReader(socket.inputStream))
-            val writer = PrintWriter(socket.outputStream, true)
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            val writer = PrintWriter(OutputStreamWriter(socket.outputStream, Charsets.UTF_8), true)
             writer.println(CMD_AUTO_SYNC)
 
             val ack = reader.readLine()
@@ -626,6 +628,7 @@ object LocalSyncHelper {
             if (hostJson.isNotBlank()) {
                 BackupHelper.restoreFromBackupJson(context, hostJson)
             }
+            UserPreferences(context).hasCompletedLanSyncOnce = true
             AppActionLogger.logAction(context, "SYNC", "auto_bg_sync_complete notes=${localNotes.size}")
             true
         } catch (_: Exception) {
@@ -674,8 +677,8 @@ object LocalSyncHelper {
             socket.connect(InetSocketAddress(hostIp, port), 8000)
             socket.soTimeout = 15000
 
-            val reader = BufferedReader(InputStreamReader(socket.inputStream))
-            val writer = PrintWriter(socket.outputStream, true)
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            val writer = PrintWriter(OutputStreamWriter(socket.outputStream, Charsets.UTF_8), true)
 
             writer.println(header)
 
@@ -701,6 +704,7 @@ object LocalSyncHelper {
             }
 
             socket.close()
+            UserPreferences(context).hasCompletedLanSyncOnce = true
             AppActionLogger.logAction(context, "SYNC", "client_sync_complete notes=${localNotes.size}")
             emitStatus(onStatus, if (tr) "Başarıyla bağlandı ve ilerleme senkronize edildi!" else "Connected and progress synced successfully!")
         } catch (e: Exception) {
@@ -726,8 +730,8 @@ object LocalSyncHelper {
             socket.connect(InetSocketAddress(hostIp, port), 8000)
             socket.soTimeout = 15000
 
-            val reader = BufferedReader(InputStreamReader(socket.inputStream))
-            val writer = PrintWriter(socket.outputStream, true)
+            val reader = BufferedReader(InputStreamReader(socket.inputStream, Charsets.UTF_8))
+            val writer = PrintWriter(OutputStreamWriter(socket.outputStream, Charsets.UTF_8), true)
 
             val header = if (pinOrNull.isNullOrBlank()) CMD_PARENT_PUSH else "$CMD_PARENT_PUSH_PIN_PREFIX${pinOrNull.trim()}"
             writer.println(header)

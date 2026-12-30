@@ -111,6 +111,8 @@ class AppUiTest {
         prefs.lastManualAgendaSaveDateStr = ""
         prefs.lastReportedWeekKey = ""
         prefs.lastReportedMonthKey = ""
+        prefs.syncTombstonesJson = ""
+        prefs.privacyPolicyAccepted = false
         val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
         val appPrefs = UserPreferences(vm.getApplication())
         appPrefs.savedBooksJson = "[]"
@@ -121,6 +123,8 @@ class AppUiTest {
         appPrefs.lastManualAgendaSaveDateStr = ""
         appPrefs.lastReportedWeekKey = ""
         appPrefs.lastReportedMonthKey = ""
+        appPrefs.syncTombstonesJson = ""
+        appPrefs.privacyPolicyAccepted = false
         composeTestRule.runOnUiThread {
             vm.refreshPreferencesState()
         }
@@ -149,6 +153,19 @@ class AppUiTest {
         composeTestRule.waitForIdle()
         if (composeTestRule.onAllNodes(hasTestTag("nav_tab_main")).fetchSemanticsNodes().isNotEmpty()) {
             composeTestRule.onNodeWithTag("nav_tab_main").performClick()
+            composeTestRule.waitForIdle()
+        }
+    }
+
+    private fun advancePastOnboardingStep0(scrollFirst: Boolean = false) {
+        val nextBtn = composeTestRule.onNodeWithTag("onboarding_next_step_1")
+        if (scrollFirst) nextBtn.performScrollTo()
+        nextBtn.performClick()
+        composeTestRule.waitForIdle()
+        if (composeTestRule.onAllNodes(hasTestTag("privacy_consent_dialog")).fetchSemanticsNodes().isNotEmpty()) {
+            composeTestRule.onNodeWithTag("privacy_accept_checkbox").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("privacy_confirm_btn").performClick()
             composeTestRule.waitForIdle()
         }
     }
@@ -856,7 +873,11 @@ class AppUiTest {
 
         composeTestRule.onNodeWithTag("detailed_statistics_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Detaylı İstatistikler").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_dropdown_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_period_TODAY").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("stats_back_btn").performClick()
         composeTestRule.waitForIdle()
@@ -957,8 +978,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         // Step 1 hides restore/Wi-Fi buttons and shows Back button returning to Step 0
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0()
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_restore_entry_btn")).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_restore_btn")).fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_sync_btn_step1")).fetchSemanticsNodes().size)
@@ -982,7 +1002,7 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("github_releases_btn").assertIsDisplayed()
         composeTestRule.onNodeWithTag("developer_apps_btn").assertIsDisplayed()
         composeTestRule.onNodeWithTag("developer_apps_btn").assertTextEquals("Geliştirici: Ali Erdem Şenol")
-        composeTestRule.onNodeWithText("Başlayalım 0.1.2 • GNU GPLv3").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Başlayalım 0.1.3 • GNU GPLv3").assertIsDisplayed()
 
         // Bug Report button is hidden until footer is tapped 7 times
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("bug_report_btn")).fetchSemanticsNodes().size)
@@ -1263,8 +1283,7 @@ class AppUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0()
 
         composeTestRule.onNodeWithTag("onboarding_role_parent").performClick()
         composeTestRule.waitForIdle()
@@ -1725,8 +1744,7 @@ class AppUiTest {
             ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java].resetProfileAndOnboarding()
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0()
 
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_refresh_username_btn")).fetchSemanticsNodes().size)
         composeTestRule.onNodeWithTag("onboarding_network_identity").assertIsDisplayed()
@@ -1798,13 +1816,18 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("dashboard_stats_detail_btn").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("stats_period_dropdown_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_period_ALL").performClick()
+        composeTestRule.waitForIdle()
+
         scrollVerticalListToTag("stats_sessions_toggle")
         composeTestRule.onNodeWithTag("stats_sessions_toggle").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Henüz kayıtlı çalışma oturumu bulunmuyor.").fetchSemanticsNodes().size)
 
         scrollVerticalListToTag("stats_notes_toggle")
         composeTestRule.onNodeWithTag("stats_notes_toggle").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Gün Sonu Notları (1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Gün Sonları (1)").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("Bugün çok verimli paydos yaptım").fetchSemanticsNodes().size)
 
         composeTestRule.onNodeWithTag("stats_notes_toggle").performClick()
@@ -1885,7 +1908,7 @@ class AppUiTest {
     @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
     fun `applicationId is com alierdemsenol baslayalim and standardized labels have no emojis firar or dnd`() {
         assertEquals("com.alierdemsenol.baslayalim", BuildConfig.APPLICATION_ID)
-        assertEquals("0.1.2", BuildConfig.VERSION_NAME)
+        assertEquals("0.1.3", BuildConfig.VERSION_NAME)
 
         val forbidden = listOf("firar", "acil durum", "aynen devam", "rahatsız etmeyin", "rahatsiz etmeyin")
         val allTextKeys = listOf(
@@ -2489,8 +2512,8 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("onboarding_pencil_image").performScrollTo().assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("onboarding_next_guide_btn")).fetchSemanticsNodes().size)
 
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().assertIsDisplayed()
+        advancePastOnboardingStep0()
 
         composeTestRule.onNodeWithTag("onboarding_name_input").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_start_btn").performScrollTo().assertIsDisplayed()
@@ -2646,9 +2669,13 @@ class AppUiTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("stats_period_dropdown_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stats_period_TODAY").assertIsDisplayed()
         composeTestRule.onNodeWithTag("stats_period_WEEK").assertIsDisplayed()
         composeTestRule.onNodeWithTag("stats_period_MONTH").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stats_period_ALL").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
 
         scrollVerticalListToTag("stats_highlights_card")
         composeTestRule.onNodeWithTag("stats_highlights_card").assertIsDisplayed()
@@ -2658,12 +2685,12 @@ class AppUiTest {
 
         // Session history starts collapsed, expands on tap
         scrollVerticalListToTag("stats_sessions_toggle")
-        composeTestRule.onNodeWithText("Oturum Geçmişi (2)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Oturum Geçmişleri (2)").assertIsDisplayed()
         assertEquals(0, composeTestRule.onAllNodesWithText("KRONOMETRE").fetchSemanticsNodes().size)
         composeTestRule.onNodeWithTag("stats_sessions_toggle").performClick()
         composeTestRule.waitForIdle()
         scrollVerticalListToTag("stats_notes_toggle")
-        composeTestRule.onNodeWithText("Gün Sonu Notları (1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Gün Sonları (1)").assertIsDisplayed()
     }
 
     @Test
@@ -2838,8 +2865,7 @@ class AppUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0()
 
         scrollVerticalListToTag("onboarding_notifications_card")
         composeTestRule.onNodeWithTag("onboarding_notifications_card").assertIsDisplayed()
@@ -3044,8 +3070,7 @@ class AppUiTest {
         composeTestRule.waitForIdle()
 
         // Navigate from Step 0 to Step 2 where notification setup resides
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0(scrollFirst = true)
 
         // Step 2 shows configurable Motivation (06:00) and Agenda (22:45) time pills
         composeTestRule.onNodeWithTag("onboarding_motivation_time_btn").performScrollTo().assertIsDisplayed()
@@ -3703,8 +3728,7 @@ class AppUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        advancePastOnboardingStep0(scrollFirst = true)
 
         composeTestRule.onNodeWithTag("onboarding_theme_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_palette_SUBYE").performScrollTo().performClick()
@@ -4012,6 +4036,265 @@ class AppUiTest {
         composeTestRule.onNodeWithTag("stats_completed_restore_btn").performClick()
         composeTestRule.waitForIdle()
         assertTrue(vm.savedBooks.value.none { it.isCompleted })
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "tr-rTR-w412dp-h915dp")
+    fun `onboarding step 0 gates progress behind unchecked KVKK and GPLv3 consent dialog`() {
+        val vm = ViewModelProvider(composeTestRule.activity)[StudyViewModel::class.java]
+        composeTestRule.runOnUiThread {
+            vm.resetProfileAndOnboarding()
+        }
+        composeTestRule.waitForIdle()
+        assertFalse(vm.privacyPolicyAccepted.value)
+
+        composeTestRule.onNodeWithTag("onboarding_next_step_1").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("privacy_consent_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("privacy_accept_checkbox").assertIsOff()
+        composeTestRule.onNodeWithTag("privacy_confirm_btn").assertIsNotEnabled()
+
+        composeTestRule.onNodeWithTag("privacy_link_kvkk_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("privacy_full_doc_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("privacy_full_doc_close_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("privacy_accept_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("privacy_accept_checkbox").assertIsOn()
+        composeTestRule.onNodeWithTag("privacy_confirm_btn").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(vm.privacyPolicyAccepted.value)
+        composeTestRule.onNodeWithTag("onboarding_name_input").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `syncTombstoneHelper merges latest timestamps and suppresses older entities`() {
+        val now = System.currentTimeMillis()
+        val key = com.example.util.SyncTombstoneHelper.bookKey("Paragraf", "TYT Türkçe", "TYT")
+        val localJson = com.example.util.SyncTombstoneHelper.record("", key, deletedAtMs = now - 5_000L)
+        val remoteJson = com.example.util.SyncTombstoneHelper.record("", key, deletedAtMs = now - 1_000L)
+
+        val merged = com.example.util.SyncTombstoneHelper.merge(localJson, remoteJson, nowMs = now)
+        assertEquals(now - 1_000L, merged[key])
+        assertTrue(com.example.util.SyncTombstoneHelper.isDeleted(merged, key, now - 2_000L))
+        assertFalse(com.example.util.SyncTombstoneHelper.isDeleted(merged, key, now))
+    }
+
+    @Test
+    fun `backupHelper v11 excludes themes and notifications strips todo reminders and enforces tombstones`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        val prefs = UserPreferences(context)
+        prefs.clear()
+        db.studySessionDao().clearAllSessions()
+        db.customTimerDao().clearAllTimers()
+        db.dailyNoteDao().clearAllNotes()
+
+        prefs.appThemePalette = UserPreferences.PALETTE_AYDER
+        prefs.appThemeMode = "DARK"
+        prefs.appAccentColorHex = "#FF123456"
+        prefs.isAmoledModeEnabled = true
+        prefs.isMotivationNotificationEnabled = true
+        prefs.isAgendaReminderEnabled = true
+        prefs.motivationNotifHour = 7
+        prefs.agendaNotifHour = 21
+        prefs.selectedDashboardExamIndex = 2
+        prefs.selectedDashboardExamTitle = "MSÜ 2027"
+        val taskWithReminder = com.example.data.model.TodoTaskHelper.addTask(
+            emptyList(), "Matematik tekrar", "2026-12-30", reminderHour = 8, reminderMinute = 30
+        )
+        prefs.todoTasksJson = com.example.data.model.TodoTaskHelper.encodeList(taskWithReminder)
+
+        val now = System.currentTimeMillis()
+        val deletedBook = SavedBookEntry("Eski Kitap", "TYT", "TYT Türkçe", "X", lastUsedAt = now - 10_000L, addedAt = now - 10_000L)
+        val activeBook = SavedBookEntry("Yeni Kitap", "TYT", "TYT Matematik", "Y", lastUsedAt = now - 2_000L, addedAt = now - 2_000L)
+        prefs.savedBooksJson = SavedBookHelper.encodeList(listOf(activeBook))
+        val deletedKey = com.example.util.SyncTombstoneHelper.bookKey(
+            deletedBook.bookName, deletedBook.subject, deletedBook.examStage
+        )
+        prefs.syncTombstonesJson = com.example.util.SyncTombstoneHelper.record("", deletedKey, deletedAtMs = now - 1_000L)
+
+        val exportedJson = BackupHelper.createBackupJson(context, emptyList(), emptyList(), emptyList(), includeBooks = true)
+        val exportedObj = org.json.JSONObject(exportedJson)
+        assertEquals(11, exportedObj.getInt("version"))
+        assertFalse(exportedObj.has("appThemePalette"))
+        assertFalse(exportedObj.has("appThemeMode"))
+        assertFalse(exportedObj.has("appAccentColorHex"))
+        assertFalse(exportedObj.has("isAmoledModeEnabled"))
+        assertFalse(exportedObj.has("isMotivationNotificationEnabled"))
+        assertFalse(exportedObj.has("isAgendaReminderEnabled"))
+        assertFalse(exportedObj.has("motivationNotifHour"))
+        assertFalse(exportedObj.has("agendaNotifHour"))
+        assertEquals("MSÜ 2027", exportedObj.getString("selectedDashboardExamTitle"))
+        val exportedTodos = com.example.data.model.TodoTaskHelper.decodeList(exportedObj.getString("todoTasksJson"))
+        assertFalse(exportedTodos.first().hasReminder)
+
+        // Restore onto a device with its own theme, notifications, and the stale deletedBook
+        prefs.appThemePalette = UserPreferences.PALETTE_SUBYE
+        prefs.appThemeMode = "LIGHT"
+        prefs.isMotivationNotificationEnabled = false
+        prefs.motivationNotifHour = 6
+        prefs.selectedDashboardExamTitle = "TYT 2027"
+        prefs.savedBooksJson = SavedBookHelper.encodeList(listOf(deletedBook))
+        prefs.syncTombstonesJson = ""
+
+        assertTrue(BackupHelper.restoreFromBackupJson(context, exportedJson))
+        assertEquals(UserPreferences.PALETTE_SUBYE, prefs.appThemePalette)
+        assertEquals("LIGHT", prefs.appThemeMode)
+        assertFalse(prefs.isMotivationNotificationEnabled)
+        assertEquals(6, prefs.motivationNotifHour)
+        assertEquals("MSÜ 2027", prefs.selectedDashboardExamTitle)
+        val restoredBooks = SavedBookHelper.decodeList(prefs.savedBooksJson)
+        assertEquals(listOf("Yeni Kitap"), restoredBooks.map { it.bookName })
+    }
+
+    @Test
+    fun `multi device backup merge keeps exact test count parity and timer tests`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getDatabase(context)
+        val prefs = UserPreferences(context)
+        prefs.clear()
+        db.studySessionDao().clearAllSessions()
+        db.dailyNoteDao().clearAllNotes()
+
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayStr = fmt.format(Date(now))
+        val yestCal = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val yesterdayStr = fmt.format(yestCal.time)
+
+        val yesterdayNote = DailyNote(
+            dateStr = yesterdayStr,
+            noteText = "Dün 10 test",
+            studyDurationMinutes = 90,
+            subjectBulletsJson = DailyNote.encodeBullets(
+                listOf(
+                    AgendaSubjectBullet(
+                        subject = "TYT Matematik",
+                        topic = "Problemler",
+                        studyType = AgendaSubjectBullet.STUDY_TYPE_PRACTICE,
+                        testCount = 10,
+                        totalQuestions = 120,
+                        examStage = "TYT"
+                    )
+                )
+            ),
+            timestamp = now - 86_400_000L
+        )
+        val todayNote = DailyNote(
+            dateStr = todayStr,
+            noteText = "Bugün 1 süreli test",
+            studyDurationMinutes = 25,
+            subjectBulletsJson = DailyNote.encodeBullets(
+                listOf(
+                    AgendaSubjectBullet(
+                        subject = "TYT Türkçe",
+                        topic = "Paragraf",
+                        studyType = AgendaSubjectBullet.STUDY_TYPE_TIMER,
+                        testCount = 1,
+                        totalQuestions = 20,
+                        examStage = "TYT"
+                    )
+                )
+            ),
+            timestamp = now
+        )
+
+        val deviceAPayload = BackupHelper.createBackupJson(context, emptyList(), emptyList(), listOf(yesterdayNote, todayNote))
+        val deviceBPayload = BackupHelper.createBackupJson(context, emptyList(), emptyList(), listOf(todayNote))
+
+        // Device C starts empty and merges B then A (and A again)
+        assertTrue(BackupHelper.restoreFromBackupJson(context, deviceBPayload))
+        assertTrue(BackupHelper.restoreFromBackupJson(context, deviceAPayload))
+        assertTrue(BackupHelper.restoreFromBackupJson(context, deviceAPayload))
+
+        val allNotes = db.dailyNoteDao().getAllNotesOnce()
+        val stats = StudyStatsCalculator.compute(emptyList(), allNotes, nowMillis = now)
+        assertEquals(11, stats.totalTestsSolved)
+        assertEquals(140, stats.totalQuestionsSolved)
+    }
+
+    @Test
+    fun `computeComparison computes deltas for TODAY WEEK MONTH ALL without multiplying questions by testCount`() {
+        val nowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 30, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = nowCal.timeInMillis
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayStr = fmt.format(Date(now))
+        val yesterdayStr = fmt.format(Date(now - 24L * 3600L * 1000L))
+
+        val notes = listOf(
+            DailyNote(
+                dateStr = yesterdayStr,
+                noteText = "Dün",
+                studyDurationMinutes = 60,
+                subjectBulletsJson = DailyNote.encodeBullets(
+                    listOf(
+                        AgendaSubjectBullet("Matematik", "Türev", AgendaSubjectBullet.STUDY_TYPE_PRACTICE, testCount = 2, totalQuestions = 30, examStage = "AYT")
+                    )
+                ),
+                timestamp = now - 24L * 3600L * 1000L
+            ),
+            DailyNote(
+                dateStr = todayStr,
+                noteText = "Bugün",
+                studyDurationMinutes = 120,
+                subjectBulletsJson = DailyNote.encodeBullets(
+                    listOf(
+                        AgendaSubjectBullet("Matematik", "İntegral", AgendaSubjectBullet.STUDY_TYPE_TIMER, testCount = 3, totalQuestions = 45, examStage = "AYT")
+                    )
+                ),
+                timestamp = now
+            )
+        )
+
+        val todayStats = StudyStatsCalculator.computeToday(emptyList(), notes, now)
+        assertEquals(3, todayStats.totalTestsSolved)
+        assertEquals(45, todayStats.totalQuestionsSolved) // NOT 3 * 45
+
+        val todayCmp = StudyStatsCalculator.computeComparison("TODAY", emptyList(), notes, now)
+        assertEquals(120, todayCmp.currentMinutes)
+        assertEquals(60, todayCmp.referenceMinutes)
+        assertEquals(45, todayCmp.currentQuestions)
+        assertEquals(30, todayCmp.referenceQuestions)
+
+        val weekCmp = StudyStatsCalculator.computeComparison("WEEK", emptyList(), notes, now)
+        assertEquals(180, weekCmp.currentMinutes)
+        assertEquals(75, weekCmp.currentQuestions)
+        val monthCmp = StudyStatsCalculator.computeComparison("MONTH", emptyList(), notes, now)
+        assertEquals(180, monthCmp.currentMinutes)
+        val allCmp = StudyStatsCalculator.computeComparison("ALL", emptyList(), notes, now)
+        assertEquals(180, allCmp.currentMinutes)
+    }
+
+    @Test
+    fun `motivational quotes have no baslayalim guidance and translations match v013 copy`() {
+        for (day in 1..40) {
+            val tr = com.example.util.MotivationalQuotes.getQuoteForUsageDay(day, "TR")
+            val en = com.example.util.MotivationalQuotes.getQuoteForUsageDay(day, "EN")
+            assertFalse("Unexpected TR guidance author: ${tr.author}", tr.author.contains("Rehberlik", ignoreCase = true))
+            assertFalse("Unexpected EN guidance author: ${en.author}", en.author.contains("Guidance", ignoreCase = true))
+        }
+        assertEquals(
+            "Açıldığında ana sayfada 3 noktaya basınca görünür.",
+            TranslationHelper.getTranslation("parent_pairing_switch_desc", "TR")
+        )
+        assertEquals(
+            "Verilerini JSON olarak yedekle veya eski ilerlemeni aktar.",
+            TranslationHelper.getTranslation("backup_desc", "TR")
+        )
+        assertEquals("Toplam Soru Sayısı", TranslationHelper.getTranslation("sw_question_count_optional", "TR"))
+        assertEquals("Tümü", TranslationHelper.getTranslation("stats_period_all", "TR"))
+        assertEquals("Bugün", TranslationHelper.getTranslation("stats_period_today", "TR"))
     }
 }
 

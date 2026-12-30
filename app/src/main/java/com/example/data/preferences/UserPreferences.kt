@@ -74,6 +74,9 @@ class UserPreferences(context: Context) {
         private const val KEY_COMPLETED_TUTORIALS = "key_completed_tutorials"
         private const val KEY_TODO_TASKS = "key_todo_tasks"
         private const val KEY_WEEKLY_PLANS = "key_weekly_plans"
+        private const val KEY_SYNC_TOMBSTONES = "key_sync_tombstones"
+        private const val KEY_HAS_COMPLETED_LAN_SYNC_ONCE = "key_has_completed_lan_sync_once"
+        private const val KEY_PRIVACY_POLICY_ACCEPTED = "key_privacy_policy_accepted"
 
         const val ROLE_STUDENT = "STUDENT"
         const val ROLE_PARENT = "PARENT"
@@ -256,6 +259,24 @@ class UserPreferences(context: Context) {
         get() = prefs.getString(KEY_WEEKLY_PLANS, "[]") ?: "[]"
         set(value) {
             prefs.edit().putString(KEY_WEEKLY_PLANS, value).commit()
+        }
+
+    var syncTombstonesJson: String
+        get() = prefs.getString(KEY_SYNC_TOMBSTONES, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_SYNC_TOMBSTONES, value).commit()
+        }
+
+    var hasCompletedLanSyncOnce: Boolean
+        get() = prefs.getBoolean(KEY_HAS_COMPLETED_LAN_SYNC_ONCE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HAS_COMPLETED_LAN_SYNC_ONCE, value).commit()
+        }
+
+    var privacyPolicyAccepted: Boolean
+        get() = prefs.getBoolean(KEY_PRIVACY_POLICY_ACCEPTED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PRIVACY_POLICY_ACCEPTED, value).commit()
         }
 
     var parentSyncedPayloadJson: String
